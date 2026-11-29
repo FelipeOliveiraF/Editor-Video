@@ -1,0 +1,51 @@
+{
+  "name": "editor-video",
+  "productName": "Editor de Vídeo",
+  "version": "1.0.0",
+  "description": "Editor de vídeo para desktop, completo e fácil de usar",
+  "main": "main.js",
+  "author": "Felipe",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable nsis"
+  },
+  "build": {
+    "appId": "com.felipe.editorvideo",
+    "productName": "Editor de Vídeo",
+    "files": [
+      "main.js",
+      "preload.js",
+      "exporter.js",
+      "src/**/*",
+      "build/icon.png",
+      "node_modules/**/*"
+    ],
+    "asarUnpack": [
+      "node_modules/ffmpeg-static/**",
+      "node_modules/ffprobe-static/**"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "Editor de Vídeo"
+    },
+    "portable": {
+      "artifactName": "EditorDeVideo-Portatil-${version}.exe"
+    }
+  },
+  "dependencies": {
+    "ffmpeg-static": "^5.3.0",
+    "ffprobe-static": "^3.1.0"
+  },
+  "devDependencies": {
+    "electron": "^41.7.1",
+    "electron-builder": "^26.18.0"
+  }
+}

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data: blob:; img-src 'self' file: data: blob:; media-src 'self' file: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>Editor de Vídeo</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header id="topbar"></header>
+  <main id="workspace">
+    <aside id="left-panel" class="panel"></aside>
+    <section id="preview-panel" class="panel">
+      <div id="preview-stage"><canvas id="preview-canvas"></canvas></div>
+      <div id="transport"></div>
+    </section>
+    <aside id="inspector" class="panel"></aside>
+  </main>
+  <div id="resizer" title="Arraste para mudar a altura da linha do tempo"></div>
+  <section id="timeline"></section>
+  <div id="drop-overlay"><div><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg><b>Solte para importar</b><small>Solte sobre a linha do tempo para já colocar no vídeo</small></div></div>
+
+  <script src="js/geometry.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/preview.js"></script>
+  <script src="js/timeline.js"></script>
+  <script src="js/media.js"></script>
+  <script src="js/inspector.js"></script>
+  <script src="js/export.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
