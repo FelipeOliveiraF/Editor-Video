@@ -16,6 +16,8 @@
     return v === 'discard';
   }
 
+  App.confirmDiscard = confirmDiscard;
+
   async function newProject() {
     if (!(await confirmDiscard())) return;
     App.newProject();
@@ -75,12 +77,18 @@
       </div>
       <div class="project-name"><span class="pn-text"></span><span class="pn-dirty" title="Alterações não salvas">●</span></div>
       <div class="tb-spacer"></div>
+      <div class="tb-group">
+        <button class="top-btn" data-act="record" title="Gravar tela, webcam ou narração">${I('record', 17)}<span class="rec-label">Gravar</span></button>
+        <button class="top-btn" data-act="thumb" title="Criar a thumbnail do vídeo (1280×720)">${I('image', 17)}<span>Thumbnail</span></button>
+        <button class="top-btn" data-act="short" title="Criar um Short vertical a partir do trecho marcado (I/O)">${I('smartphone', 17)}<span>Short</span></button>
+        <button class="top-btn" data-act="queue" title="Fila de exportação">${I('list', 17)}<span>Fila</span><span class="q-badge"></span></button>
+      </div>
       <button class="top-btn" data-act="help" title="Como usar">${I('help', 17)}<span>Ajuda</span></button>
       <button class="btn btn-primary btn-export" data-act="export" title="Exportar vídeo (Ctrl+E)">${I('download', 17)}<span>Exportar</span></button>`;
     bar.addEventListener('click', (e) => {
       const b = e.target.closest('[data-act]');
       if (!b) return;
-      ({ new: newProject, open: openProject, save: () => saveProject(), undo: App.undo, redo: App.redo, export: App.openExport, help: showHelp })[b.dataset.act]();
+      ({ new: newProject, open: openProject, save: () => saveProject(), undo: App.undo, redo: App.redo, export: App.openExport, help: showHelp, record: App.tools.recordDialog, thumb: App.tools.thumbnail, short: App.tools.makeShort, queue: App.exporter.showQueue })[b.dataset.act]();
     });
     const upd = () => {
       bar.querySelector('.pn-text').textContent = App.project.name;
@@ -93,6 +101,15 @@
     App.on('history', upd);
     App.on('project', upd);
     App.on('change', upd);
+    const qb = bar.querySelector('.q-badge');
+    App.on('queue', () => { const n = App.exporter.activeCount(); qb.textContent = n || ''; qb.style.display = n ? '' : 'none'; });
+    qb.style.display = 'none';
+    App.on('recording', () => {
+      const b = bar.querySelector('[data-act="record"]');
+      const on = App.tools.isRecording();
+      b.classList.toggle('recording', on);
+      b.querySelector('.rec-label').textContent = on ? 'Parar' : 'Gravar';
+    });
   }
 
   // ---------- Controles da prévia ----------
@@ -165,15 +182,20 @@
       if (ctrl && k === 'z' && !e.shiftKey) { e.preventDefault(); App.undo(); return; }
       if ((ctrl && k === 'y') || (ctrl && k === 'z' && e.shiftKey)) { e.preventDefault(); App.redo(); return; }
       if (ctrl && k === 'c') { if (sel) { e.preventDefault(); App.copyClip(sel.id); } return; }
-      if (ctrl && k === 'x') { if (sel) { e.preventDefault(); App.copyClip(sel.id); App.deleteClip(sel.id); } return; }
+      if (ctrl && k === 'x') { if (sel) { e.preventDefault(); App.copyClip(sel.id); App.deleteSelected(); } return; }
       if (ctrl && k === 'v') { e.preventDefault(); App.pasteClip(); return; }
       if (ctrl && k === 'd') { e.preventDefault(); if (sel) App.duplicateClip(sel.id); return; }
+      if (ctrl && k === 'a') { e.preventDefault(); App.selectMany(App.project.clips.map((c) => c.id)); return; }
       if (ctrl && k === 'b') { e.preventDefault(); App.splitAtPlayhead(); return; }
       if (ctrl) return;
       switch (e.key) {
         case ' ': e.preventDefault(); App.play(); break;
         case 's': case 'S': App.splitAtPlayhead(); break;
-        case 'Delete': case 'Backspace': if (sel) { e.preventDefault(); App.deleteClip(sel.id, e.shiftKey); } break;
+        case 'Delete': case 'Backspace': if (sel) { e.preventDefault(); App.deleteSelected(e.shiftKey); } break;
+        case 'm': case 'M': App.addMarker(App.time); UI.toast('Marcador adicionado (vira capítulo do YouTube)'); break;
+        case 'i': case 'I': App.setRange('in'); break;
+        case 'o': case 'O': App.setRange('out'); break;
+        case 'x': case 'X': App.setRange('clear'); break;
         case 'ArrowLeft': e.preventDefault(); App.play(false); App.seek(App.time - (e.shiftKey ? 1 : frame)); break;
         case 'ArrowRight': e.preventDefault(); App.play(false); App.seek(App.time + (e.shiftKey ? 1 : frame)); break;
         case 'Home': App.seek(0); App.timeline.scrollToTime(0); break;
@@ -282,7 +304,65 @@
   }
 
   // ---------- Início ----------
+  // ---------- Modo linha de comando (sem janela) ----------
+  async function runHeadless() {
+    const a = await window.api.headlessArgs();
+    const log = (m) => window.api.headlessLog(m);
+    try {
+      if (!a.render || !a.out) throw new Error('Uso: --render projeto.vedproj --out video.mp4');
+      const obj = JSON.parse(await window.api.readFile(a.render));
+      App.loadProject(obj, a.render);
+      // completa dados de mídia que faltarem (projetos escritos à mão/por script)
+      for (const m of App.project.media) {
+        if (m.duration === undefined || m.hasAudio === undefined || (m.type !== 'audio' && !m.width)) {
+          const info = await window.api.probe(m.path);
+          Object.assign(m, { type: m.type || info.type, name: m.name || info.name, duration: info.duration, width: info.width, height: info.height, fps: info.fps, hasAudio: info.hasAudio });
+        }
+      }
+      log('Projeto: ' + App.project.name + ' (' + UI.fmtTime(App.duration(), false) + ')');
+      if (a['cortar-silencios']) {
+        const p = App.tools.SIL_PRESETS[typeof a['cortar-silencios'] === 'string' ? a['cortar-silencios'] : 'normal'] || App.tools.SIL_PRESETS.normal;
+        const targets = App.project.clips.filter((c) => { const m = App.media(c.mediaId); const tr = App.track(c.trackId); return m && m.hasAudio && tr && tr.role !== 'music' && (c.kind === 'video' || c.kind === 'audio'); });
+        const ranges = await App.tools.silenceRanges(targets, p);
+        App.cutRanges(ranges, App.tools.linkedClips(targets));
+        log(ranges.length + ' silêncio(s) cortado(s). Nova duração: ' + UI.fmtTime(App.duration(), false));
+      }
+      if (a.legendas) {
+        log('Transcrevendo…');
+        await App.tools.transcribeClips(null, { silent: true, lang: typeof a.idioma === 'string' ? a.idioma : 'pt' });
+        const n = App.tools.generateCaptions(typeof a.legendas === 'string' ? a.legendas : 'karaoke');
+        log(n + ' legendas geradas.');
+      }
+      if (a.srt) {
+        await window.api.writeFile(a.out.replace(/\.[^.\\/]+$/, '') + '.srt', App.tools.buildSrt());
+        log('Legenda .srt salva.');
+      }
+      if (a.quadros) {
+        // --quadros 0.5,2,4 --out pasta/quadro.png  →  quadro-0.5.png, quadro-2.png…
+        const s = App.project.settings;
+        App.processAllMedia();
+        for (const tt of String(a.quadros).split(',').map(Number).filter((x) => x >= 0)) {
+          const cv = await App.preview.frameAt(tt, s.width, s.height);
+          const f = a.out.replace(/.png$/i, '') + '-' + tt + '.png';
+          await window.api.headlessWritePng(f, cv.toDataURL('image/png').split(',')[1]);
+          log('Quadro salvo: ' + f);
+        }
+        return window.api.headlessDone(0, 'Pronto.');
+      }
+      if (a.salvar) { await window.api.writeFile(a.render, App.serialize()); log('Projeto atualizado.'); }
+      const fmt = typeof a.formato === 'string' ? a.formato : (a.out.split('.').pop() || 'mp4').toLowerCase();
+      const o = { format: fmt, crf: +a.qualidade || 20, res: +a.resolucao || Math.min(App.project.settings.width, App.project.settings.height), gpu: !!a.gpu, loudnorm: !!a.loudnorm, onlyRange: false, keepDir: !!a['manter-temp'] };
+      log('Exportando ' + a.out);
+      const res = await App.exporter.exportHeadless(a.out, o);
+      if (res.ok) window.api.headlessDone(0, '\nPronto: ' + res.path);
+      else window.api.headlessDone(1, '\nErro: ' + (res.error || 'cancelado'));
+    } catch (e) {
+      window.api.headlessDone(1, 'Erro: ' + ((e && e.message) || e));
+    }
+  }
+
   window.addEventListener('DOMContentLoaded', async () => {
+    App.headless = new URLSearchParams(location.search).get('headless') === '1';
     App.newProject();
     initTopbar();
     initTransport();
@@ -298,6 +378,9 @@
     App.emit('change', { structural: true });
     App.emit('select');
     App.emit('time');
+    if (App.headless) return runHeadless();
+    // detecta a placa de vídeo em segundo plano (a janela Exportar abre na hora)
+    setTimeout(() => window.api.gpuEncoders().catch(() => {}), 4000);
     const recovered = await offerRecovery();
     if (!recovered && !localStorage.getItem('seen-help')) {
       localStorage.setItem('seen-help', '1');

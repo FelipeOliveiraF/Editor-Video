@@ -6,75 +6,20 @@
   let canvas, ctx, stage, W = 1280, H = 720;
   const els = new Map(); // clipId -> <video>/<audio>
   const imgs = new Map(); // caminho -> Image
+  const audioNodes = new Map(); // clipId -> { src, gain, hp, comp, eq, enhanced }
+  let actx = null;
   let boxes = [];
   let lastTs = 0;
   let drag = null;
   let guides = { x: false, y: false };
-
-  // ---------- Texto (usado também para gerar as imagens de texto na exportação) ----------
-  App.renderText = (ctx2, clip, CW, CH, alpha = 1) => {
-    const t = clip.text;
-    const k = CH / 1080;
-    const size = Math.max(1, t.size * k);
-    const lines = String(t.content || '').split('\n');
-    ctx2.save();
-    ctx2.globalAlpha = alpha;
-    ctx2.font = `${t.italic ? 'italic ' : ''}${t.bold ? 'bold ' : ''}${size}px "${t.font}", Arial, sans-serif`;
-    ctx2.textBaseline = 'middle';
-    const lh = size * (t.lineHeight || 1.2);
-    const widths = lines.map((l) => ctx2.measureText(l).width);
-    const maxW = Math.max(size * 0.5, ...widths);
-    const totalH = lh * lines.length;
-    const cx = t.x * CW;
-    const cy = t.y * CH;
-    const rot = ((clip.transform && clip.transform.rotation) || 0) * Math.PI / 180;
-    ctx2.translate(cx, cy);
-    ctx2.rotate(rot);
-    const padX = size * 0.35;
-    const padY = size * 0.18;
-    if (t.bg) {
-      ctx2.save();
-      ctx2.globalAlpha = alpha * t.bgOpacity;
-      ctx2.fillStyle = t.bgColor;
-      const bw = maxW + padX * 2;
-      const bh = totalH + padY * 2;
-      const r = Math.min(size * 0.2, bh / 2);
-      ctx2.beginPath();
-      ctx2.roundRect(-bw / 2, -bh / 2, bw, bh, r);
-      ctx2.fill();
-      ctx2.restore();
-    }
-    const left = -maxW / 2;
-    ctx2.textAlign = t.align;
-    const lx = t.align === 'left' ? left : t.align === 'right' ? left + maxW : 0;
-    lines.forEach((line, i) => {
-      const y = -totalH / 2 + lh * (i + 0.5);
-      const sh = t.shadow ? { c: t.shadowColor, b: t.shadowBlur * k, o: Math.max(1, size * 0.03) } : null;
-      if (t.stroke > 0) {
-        ctx2.save();
-        if (sh) { ctx2.shadowColor = sh.c; ctx2.shadowBlur = sh.b; ctx2.shadowOffsetY = sh.o; }
-        ctx2.lineWidth = t.stroke * k * 2;
-        ctx2.lineJoin = 'round';
-        ctx2.strokeStyle = t.strokeColor;
-        ctx2.strokeText(line, lx, y);
-        ctx2.restore();
-      }
-      ctx2.save();
-      if (sh && !(t.stroke > 0)) { ctx2.shadowColor = sh.c; ctx2.shadowBlur = sh.b; ctx2.shadowOffsetY = sh.o; }
-      ctx2.fillStyle = t.color;
-      ctx2.fillText(line, lx, y);
-      ctx2.restore();
-    });
-    ctx2.restore();
-    return { cx, cy, w: maxW + padX * 2, h: totalH + padY * 2, rot };
-  };
+  const duckGain = new Map(); // clipId -> ganho atual do "abaixar música"
 
   // ---------- Elementos de mídia ----------
   function mediaEl(clip, m) {
     const url = App.fileUrl(App.mc(m).previewPath || m.path);
     let el = els.get(clip.id);
     if (el && el.dataset.src === url) return el;
-    if (el) { el.pause(); el.removeAttribute('src'); el.load(); }
+    if (el) { el.pause(); el.removeAttribute('src'); el.load(); dropAudio(clip.id); }
     el = document.createElement(clip.kind === 'video' ? 'video' : 'audio');
     el.preload = 'auto';
     el.playsInline = true;
@@ -87,8 +32,50 @@
   function imageEl(m) {
     const url = App.fileUrl(m.path);
     let im = imgs.get(url);
-    if (!im) { im = new Image(); im.src = url; imgs.set(url, im); }
+    if (!im) { im = new Image(); im.src = url; im.onload = () => App.emit('change', { light: true, from: 'img' }); imgs.set(url, im); }
     return im;
+  }
+
+  // ---------- Áudio da prévia (WebAudio: volume acima de 100%, melhorar voz, abaixar música) ----------
+  function audioCtx() {
+    if (!actx) {
+      try { actx = new AudioContext(); } catch (e) { actx = null; }
+    }
+    return actx;
+  }
+  function routeAudio(clip, el) {
+    let a = audioNodes.get(clip.id);
+    if (a && a.el === el) return a;
+    const ac = audioCtx();
+    if (!ac) return null;
+    try {
+      const src = ac.createMediaElementSource(el);
+      const gain = ac.createGain();
+      const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 80;
+      const comp = ac.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 3; comp.attack.value = 0.01; comp.release.value = 0.2;
+      const eq = ac.createBiquadFilter(); eq.type = 'peaking'; eq.frequency.value = 3000; eq.Q.value = 1.2; eq.gain.value = 3;
+      const makeup = ac.createGain(); makeup.gain.value = 1.6;
+      a = { el, src, gain, hp, comp, eq, makeup, enhanced: null };
+      audioNodes.set(clip.id, a);
+      wire(a, !!clip.enhance);
+      return a;
+    } catch (e) {
+      return null;
+    }
+  }
+  function wire(a, enhance) {
+    if (a.enhanced === enhance) return;
+    try { a.src.disconnect(); a.hp.disconnect(); a.comp.disconnect(); a.eq.disconnect(); a.makeup.disconnect(); a.gain.disconnect(); } catch (e) { /* ignora */ }
+    if (enhance) { a.src.connect(a.hp); a.hp.connect(a.comp); a.comp.connect(a.makeup); a.makeup.connect(a.eq); a.eq.connect(a.gain); }
+    else a.src.connect(a.gain);
+    a.gain.connect(actx.destination);
+    a.enhanced = enhance;
+  }
+  function dropAudio(id) {
+    const a = audioNodes.get(id);
+    if (!a) return;
+    try { a.src.disconnect(); a.gain.disconnect(); } catch (e) { /* ignora */ }
+    audioNodes.delete(id);
   }
 
   P.cleanup = () => {
@@ -97,30 +84,86 @@
       if (!c || (c.kind !== 'video' && c.kind !== 'audio')) {
         el.pause(); el.removeAttribute('src'); el.load();
         els.delete(id);
+        dropAudio(id);
       }
     }
   };
 
   P.stopAll = () => { for (const el of els.values()) if (!el.paused) el.pause(); };
 
+  // Nível de voz (0..1) num instante, a partir da análise de volume das mídias (para "abaixar música").
+  function voiceActive(t) {
+    for (const c of App.project.clips) {
+      if (c.muted) continue;
+      const tr = App.track(c.trackId);
+      if (!tr || tr.muted || tr.role === 'music') continue;
+      if (!(c.kind === 'audio' || c.kind === 'video')) continue;
+      const local = t - c.start;
+      if (local < 0 || local >= c.duration) continue;
+      const m = App.media(c.mediaId);
+      const lv = m && App.mc(m).levels;
+      if (!lv) continue;
+      const mt = (c.in || 0) + local * (c.speed || 1);
+      const i = Math.floor(mt * 30);
+      let peak = 0;
+      for (let j = i - 3; j <= i + 3; j++) if (j >= 0 && j < lv.length) peak = Math.max(peak, lv[j]);
+      if (peak * (c.volume === undefined ? 1 : c.volume) > 0.06) return true;
+    }
+    return false;
+  }
+
   // ---------- Sincronização ----------
+  let lastSync = 0;
   function sync() {
     const t = App.time;
-    for (const clip of App.project.clips) {
+    const clips = App.project.clips;
+    const settings = App.project.audio || {};
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - lastSync) / 1000);
+    lastSync = now;
+    const duckOn = settings.duck && App.playing ? voiceActive(t) : false;
+    for (const clip of clips) {
       if (clip.kind !== 'video' && clip.kind !== 'audio') continue;
       const m = App.media(clip.mediaId);
       if (!m || App.mc(m).missing) continue;
       const track = App.track(clip.trackId);
       const local = t - clip.start;
-      const active = local >= 0 && local < clip.duration;
+      const ext = clip.kind === 'video' ? G.tailExt(clip, clips) : 0;
+      const active = local >= 0 && local < clip.duration + ext;
       const el = mediaEl(clip, m);
       if (active) {
-        const target = (clip.in || 0) + local * (clip.speed || 1);
+        // não passa do último quadro (na extensão da transição o vídeo fica parado no fim)
+        const target = Math.min((clip.in || 0) + local * (clip.speed || 1), m.duration ? m.duration - 0.04 : Infinity);
         const audible = !(track && track.muted) && !clip.muted && (clip.kind === 'audio' || m.hasAudio);
-        el.muted = !audible || App.masterMuted;
-        el.volume = G.clamp((clip.volume === undefined ? 1 : clip.volume) * G.fadeAlpha(clip, local) * App.masterVolume, 0, 1);
+        // volume: keyframes, fades, transição (o anterior some enquanto o próximo entra)
+        let v = G.kf(clip, 'volume', local, clip.volume === undefined ? 1 : clip.volume);
+        v *= G.fadeAlpha(clip, Math.min(local, clip.duration));
+        if (local >= clip.duration && ext > 0) v *= G.clamp(1 - (local - clip.duration) / ext, 0, 1);
+        const trD = clip.kind === 'video' ? G.transDur(clip) : 0;
+        if (trD && local < trD && G.prevAdjacent(clip, clips)) v *= G.clamp(local / trD, 0, 1);
+        if (track && track.role === 'music') {
+          const target2 = duckOn ? settings.duckLevel || 0.3 : 1;
+          let g = duckGain.has(clip.id) ? duckGain.get(clip.id) : 1;
+          const rate = target2 < g ? 6 : 1.5; // desce rápido, sobe devagar
+          g += (target2 - g) * Math.min(1, rate * dt);
+          duckGain.set(clip.id, g);
+          v *= g;
+        }
+        v *= App.masterVolume;
+        if (!audible || App.masterMuted) v = 0;
+        const a = audible ? routeAudio(clip, el) : null;
+        if (a) {
+          wire(a, !!clip.enhance);
+          el.muted = false;
+          el.volume = 1;
+          a.gain.gain.value = Math.max(0, v);
+        } else {
+          el.muted = v <= 0;
+          el.volume = G.clamp(v, 0, 1);
+        }
         if (el.playbackRate !== (clip.speed || 1)) el.playbackRate = clip.speed || 1;
         if (App.playing) {
+          if (actx && actx.state === 'suspended') actx.resume();
           if (Math.abs(el.currentTime - target) > 0.3 && !el.seeking) el.currentTime = target;
           if (el.paused) el.play().catch(() => {});
         } else {
@@ -134,74 +177,47 @@
     }
   }
 
+  // Fonte desenhável de um clipe (vídeo pronto ou imagem carregada).
+  P.source = (clip, m) => {
+    if (clip.kind === 'image') {
+      const im = imageEl(m);
+      return im.complete && im.naturalWidth ? im : null;
+    }
+    const el = els.get(clip.id);
+    return el && el.readyState >= 2 ? el : null;
+  };
+
   // ---------- Desenho ----------
   function draw() {
-    const proj = App.project;
-    const t = App.time;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalAlpha = 1;
-    ctx.filter = 'none';
-    ctx.fillStyle = proj.settings.background || '#000';
-    ctx.fillRect(0, 0, W, H);
-    boxes = [];
-    const visual = proj.tracks.filter((tr) => tr.type === 'video').reverse();
-    for (const track of visual) {
-      if (track.hidden) continue;
-      for (const clip of proj.clips) {
-        if (clip.trackId !== track.id || clip.kind === 'audio') continue;
-        const local = t - clip.start;
-        if (local < 0 || local >= clip.duration) continue;
-        const tr = clip.transform;
-        const alpha = (tr.opacity === undefined ? 1 : tr.opacity) * G.fadeAlpha(clip, local);
-        if (clip.kind === 'color') {
-          ctx.globalAlpha = alpha;
-          ctx.fillStyle = clip.color;
-          ctx.fillRect(0, 0, W, H);
-          ctx.globalAlpha = 1;
-          boxes.push({ clip, cx: W / 2, cy: H / 2, w: W, h: H, rot: 0 });
-        } else if (clip.kind === 'text') {
-          const b = App.renderText(ctx, clip, W, H, alpha);
-          boxes.push({ clip, ...b });
-        } else {
-          const m = App.media(clip.mediaId);
-          if (!m) continue;
-          const L = G.layout(clip, m, W, H);
-          const rot = (L.rotation * Math.PI) / 180;
-          boxes.push({ clip, cx: L.cx, cy: L.cy, w: L.w, h: L.h, rot });
-          let src = null;
-          if (clip.kind === 'image') {
-            const im = imageEl(m);
-            if (im.complete && im.naturalWidth) src = im;
-          } else {
-            const el = els.get(clip.id);
-            if (el && el.readyState >= 2) src = el;
-          }
-          if (!src || alpha <= 0) continue;
-          ctx.save();
-          ctx.globalAlpha = alpha;
-          ctx.translate(L.cx, L.cy);
-          ctx.rotate(rot);
-          ctx.scale(tr.flipH ? -1 : 1, tr.flipV ? -1 : 1);
-          ctx.filter = G.cssFilter(clip.filters, H);
-          ctx.drawImage(src, -L.w / 2, -L.h / 2, L.w, L.h);
-          ctx.restore();
+    boxes = App.render.drawFrame(ctx, W, H, App.time, { source: P.source });
+    // Contorno dos elementos selecionados
+    if (!App.playing && !P.hideSelection) {
+      for (const sel of boxes) {
+        if (!App.isSelected(sel.clip.id) || sel.clip.kind === 'color') continue;
+        ctx.save();
+        ctx.translate(sel.cx, sel.cy);
+        ctx.rotate(sel.rot);
+        ctx.strokeStyle = sel.clip.id === App.selectedId ? '#a78bfa' : 'rgba(167,139,250,0.6)';
+        ctx.lineWidth = Math.max(1.5, W / 600);
+        ctx.setLineDash([6, 4]);
+        ctx.strokeRect(-sel.w / 2, -sel.h / 2, sel.w, sel.h);
+        ctx.setLineDash([]);
+        if (sel.clip.id === App.selectedId) {
+          ctx.fillStyle = '#a78bfa';
+          const s = Math.max(5, W / 220);
+          for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) ctx.fillRect((x * sel.w) / 2 - s / 2, (y * sel.h) / 2 - s / 2, s, s);
         }
+        ctx.restore();
       }
     }
-    // Contorno do elemento selecionado
-    const sel = boxes.find((b) => b.clip.id === App.selectedId);
-    if (sel && !App.playing && sel.clip.kind !== 'color') {
+    // Área segura para Shorts/Reels (interface do app cobre as bordas)
+    if (App.showSafe && !App.playing) {
       ctx.save();
-      ctx.translate(sel.cx, sel.cy);
-      ctx.rotate(sel.rot);
-      ctx.strokeStyle = '#a78bfa';
-      ctx.lineWidth = Math.max(1.5, W / 600);
-      ctx.setLineDash([6, 4]);
-      ctx.strokeRect(-sel.w / 2, -sel.h / 2, sel.w, sel.h);
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#a78bfa';
-      const s = Math.max(5, W / 220);
-      for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) ctx.fillRect((x * sel.w) / 2 - s / 2, (y * sel.h) / 2 - s / 2, s, s);
+      ctx.strokeStyle = 'rgba(56,189,248,0.7)';
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1;
+      if (H > W) ctx.strokeRect(W * 0.06, H * 0.12, W * 0.76, H * 0.66);
+      else ctx.strokeRect(W * 0.05, H * 0.05, W * 0.9, H * 0.9);
       ctx.restore();
     }
     if (drag && drag.moved) {
@@ -219,9 +235,9 @@
     lastTs = ts;
     if (App.project) {
       if (App.playing) {
-        const dur = App.duration();
+        const end = App.playEnd ? App.playEnd() : App.duration();
         App.time += dt;
-        if (App.time >= dur) { App.time = dur; App.play(false); }
+        if (App.time >= end) { App.time = end; App.play(false); }
         App.emit('time');
       }
       try { sync(); draw(); } catch (e) { console.error(e); }
@@ -250,13 +266,43 @@
     canvas.style.height = Math.max(10, ch) + 'px';
   };
 
+  // Quadro atual em alta resolução (para foto do quadro e thumbnail).
+  P.renderFrame = (w, h, t = App.time) => {
+    const cv = document.createElement('canvas');
+    cv.width = w;
+    cv.height = h;
+    App.render.drawFrame(cv.getContext('2d'), w, h, t, { source: P.source });
+    return cv;
+  };
+
+  // Quadro no instante t, esperando os vídeos chegarem nesse ponto (modo linha de comando).
+  P.frameAt = async (t, w, h) => {
+    App.play(false);
+    App.time = Math.max(0, t);
+    const t0 = performance.now();
+    for (;;) {
+      sync();
+      let ready = true;
+      for (const clip of App.project.clips) {
+        const local = t - clip.start;
+        if (local < 0 || local >= clip.duration + G.tailExt(clip, App.project.clips)) continue;
+        const m = App.media(clip.mediaId);
+        if (!m) continue;
+        if (clip.kind === 'image') { const im = imageEl(m); if (!(im.complete && im.naturalWidth)) ready = false; }
+        if (clip.kind === 'video') { const el = mediaEl(clip, m); const target = Math.min((clip.in || 0) + local * (clip.speed || 1), m.duration ? m.duration - 0.04 : Infinity); if (el.seeking || el.readyState < 2 || Math.abs(el.currentTime - target) > 0.05) ready = false; }
+      }
+      if (clip0Lut()) ready = false;
+      if (ready || performance.now() - t0 > 8000) break;
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    return P.renderFrame(w, h, t);
+  };
+  const clip0Lut = () => App.project.clips.some((c) => c.lut && c.lut.path && !App.render.lut(c.lut.path));
+
   P.snapshot = async () => {
     try {
-      const prevSel = App.selectedId;
-      App.selectedId = null;
-      draw();
-      const url = canvas.toDataURL('image/png');
-      App.selectedId = prevSel;
+      const s = App.project.settings;
+      const url = P.renderFrame(s.width, s.height).toDataURL('image/png');
       const p = await window.api.savePng(url, (App.project.name || 'quadro') + ' ' + UI.fmtTime(App.time, false).replace(/:/g, '-'));
       if (p) UI.toast('Imagem salva');
     } catch (e) {
@@ -280,16 +326,22 @@
     return Math.abs(x) <= b.w / 2 && Math.abs(y) <= b.h / 2;
   }
 
+  // Valor atual de uma propriedade animável (respeita keyframes).
+  function propNow(c, prop) {
+    const local = App.time - c.start;
+    return G.kf(c, prop, local, c.transform[prop]);
+  }
+
   function onDown(e) {
     if (e.button !== 0) return;
     const p = toCanvas(e);
-    // Pega o elemento que está mais à frente sob o mouse
     let found = null;
     for (let i = boxes.length - 1; i >= 0; i--) if (boxes[i].clip.kind !== 'color' && hit(boxes[i], p)) { found = boxes[i]; break; }
     if (!found) { App.select(null); return; }
     App.select(found.clip.id);
     const c = found.clip;
-    drag = { id: c.id, p0: p, moved: false, orig: c.kind === 'text' ? { x: c.text.x, y: c.text.y } : { x: c.transform.x, y: c.transform.y }, box: found, key: 'pdrag' + Date.now() };
+    const isText = c.kind === 'text';
+    drag = { id: c.id, p0: p, moved: false, orig: isText ? { x: c.text.x, y: c.text.y } : { x: propNow(c, 'x'), y: propNow(c, 'y') }, box: found, key: 'pdrag' + Date.now() };
     canvas.setPointerCapture(e.pointerId);
   }
 
@@ -306,18 +358,19 @@
     let dy = (p.y - drag.p0.y) / H;
     if (!drag.moved && Math.hypot(p.x - drag.p0.x, p.y - drag.p0.y) < 3) return;
     if (!drag.moved) { App.checkpoint(drag.key); drag.moved = true; }
-    // Ímã no centro
     const isText = c.kind === 'text';
     const baseCx = isText ? drag.orig.x : 0.5 + drag.orig.x;
     const baseCy = isText ? drag.orig.y : 0.5 + drag.orig.y;
-    const th = 8 / W;
     guides = { x: false, y: false };
     if (!e.altKey) {
-      if (Math.abs(baseCx + dx - 0.5) < th) { dx = 0.5 - baseCx; guides.x = true; }
-      if (Math.abs(baseCy + dy - 0.5) < (8 / H)) { dy = 0.5 - baseCy; guides.y = true; }
+      if (Math.abs(baseCx + dx - 0.5) < 8 / W) { dx = 0.5 - baseCx; guides.x = true; }
+      if (Math.abs(baseCy + dy - 0.5) < 8 / H) { dy = 0.5 - baseCy; guides.y = true; }
     }
     if (isText) { c.text.x = drag.orig.x + dx; c.text.y = drag.orig.y + dy; }
-    else { c.transform.x = drag.orig.x + dx; c.transform.y = drag.orig.y + dy; }
+    else {
+      App.setAnimProp(c, 'x', drag.orig.x + dx);
+      App.setAnimProp(c, 'y', drag.orig.y + dy);
+    }
     App.emit('change', { from: 'preview', light: true });
   }
 
@@ -337,7 +390,7 @@
     App.checkpoint('pwheel' + c.id);
     const f = Math.exp(-e.deltaY * 0.0015);
     if (c.kind === 'text') c.text.size = G.clamp(c.text.size * f, 8, 600);
-    else c.transform.scale = G.clamp(c.transform.scale * f, 0.05, 10);
+    else App.setAnimProp(c, 'scale', G.clamp(propNow(c, 'scale') * f, 0.05, 10));
     App.emit('change', { from: 'preview-end', light: true });
   }
 

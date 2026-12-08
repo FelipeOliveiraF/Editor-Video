@@ -30,7 +30,13 @@
       if (place) {
         if (added.length === 1) await App.maybeMatchAspect(m);
         App.checkpoint();
-        const clip = App.addMediaClip(m, { start: place.start + offset, trackId: place.trackId });
+        let trackId = place.trackId;
+        if (place.role === 'music' && !trackId) {
+          let mt = App.project.tracks.find((t) => t.type === 'audio' && t.role === 'music');
+          if (!mt) { mt = App.addTrack('audio'); mt.role = 'music'; mt.name = 'Música'; }
+          trackId = mt.id;
+        }
+        const clip = App.addMediaClip(m, { start: place.start + offset, trackId });
         offset = clip.start + clip.duration - place.start;
         App.emit('change', { structural: true });
         App.emit('select');
@@ -52,6 +58,7 @@
       else if (m.type === 'video') mc.thumb = await window.api.thumbnail(m.path, m.duration).catch(() => null);
       App.emit('media');
       if (m.hasAudio) { mc.wave = await window.api.waveform(m.path).catch(() => null); App.emit('media'); }
+      if (m.hasAudio && !mc.levels) window.api.levels(m.path).then((lv) => { mc.levels = lv; }).catch(() => {});
       if (m.type !== 'image' && !(await canPlay(m))) {
         mc.status = 'proxy';
         App.emit('media');
@@ -136,7 +143,10 @@
       <div class="panel-tabs">
         <button data-tab="media">${I('film', 16)}<span>Mídia</span></button>
         <button data-tab="text">${I('type', 16)}<span>Texto</span></button>
+        <button data-tab="templates">${I('layout', 16)}<span>Modelos</span></button>
         <button data-tab="effects">${I('wand', 16)}<span>Efeitos</span></button>
+        <button data-tab="sounds">${I('note', 16)}<span>Sons</span></button>
+        <button data-tab="speech">${I('captions', 16)}<span>Falas</span></button>
         <button data-tab="elements">${I('palette', 16)}<span>Cores</span></button>
       </div>
       <div class="panel-body"></div>`;
@@ -147,6 +157,8 @@
     App.on('media', () => { if (tab === 'media') render(); });
     App.on('project', () => render());
     App.on('select', () => { if (tab === 'effects') render(); });
+    App.on('transcripts', () => { if (tab === 'speech') render(); });
+    App.on('change', (d) => { if (tab === 'speech' && d && d.structural) render(); });
     M.setTab('media');
   };
 
@@ -164,7 +176,12 @@
     if (tab === 'text') renderText(body);
     if (tab === 'effects') renderEffects(body);
     if (tab === 'elements') renderElements(body);
+    if (tab === 'templates') renderTemplates(body);
+    if (tab === 'sounds') renderSounds(body);
+    if (tab === 'speech') App.tools.renderSpeechPanel(body);
   }
+  M.render = () => render();
+  M.tab = () => tab;
 
   function renderMedia(body) {
     const I = UI.icon;
@@ -262,32 +279,133 @@
     }
     body.append(grid);
 
-    body.append(UI.h('h4', { class: 'panel-sub', text: 'Transições' }));
-    const tr = [
-      { name: 'Surgir (fade de entrada)', fi: 1, fo: null },
-      { name: 'Sumir (fade de saída)', fi: null, fo: 1 },
-      { name: 'Surgir e sumir', fi: 1, fo: 1 },
-      { name: 'Transição rápida', fi: 0.4, fo: 0.4 },
-      { name: 'Transição lenta', fi: 2, fo: 2 },
-      { name: 'Sem transição', fi: 0, fo: 0 },
-    ];
-    const list = UI.h('div', { class: 'tr-list' });
-    for (const t of tr) {
-      const b = UI.h('button', { class: 'tr-item', disabled: !sel, html: UI.icon('blend', 16) + '<span></span>' });
-      b.querySelector('span').textContent = t.name;
+    body.append(UI.h('h4', { class: 'panel-sub', text: 'Transições entre clipes' }));
+    const canTr = sel && sel.kind !== 'audio' && sel.kind !== 'text';
+    const tl = UI.h('div', { class: 'tr-grid' });
+    for (const t of G.TRANSITIONS) {
+      const b = UI.h('button', { class: 'tr-card tr-' + t.id, disabled: !canTr, title: t.name, html: '<span class="tr-ico"></span><small></small>' });
+      b.querySelector('small').textContent = t.name;
       b.addEventListener('click', () => {
+        const c = App.selected();
+        if (!c) return;
+        App.checkpoint();
+        c.transition = t.id === 'none' ? null : { type: t.id, duration: Math.min(c.duration * 0.9, (c.transition && c.transition.duration) || 0.6) };
+        App.emit('change', {});
+        UI.toast(t.id === 'none' ? 'Transição removida' : 'Transição "' + t.name + '" na entrada do clipe');
+      });
+      tl.append(b);
+    }
+    body.append(tl);
+    body.append(UI.h('p', { class: 'panel-hint small', text: 'A transição fica no começo do clipe selecionado e mistura com o clipe encostado antes dele na mesma faixa.' }));
+
+    body.append(UI.h('h4', { class: 'panel-sub', text: 'Movimento (vídeos e fotos)' }));
+    const mv = UI.h('div', { class: 'chip-row' });
+    for (const p of App.MOTION_PRESETS) {
+      mv.append(UI.h('button', { class: 'chip', disabled: !visual, text: p.name, onclick: () => {
+        const c = App.selected();
+        if (!c) return;
+        App.checkpoint();
+        c.keyframes = c.keyframes || {};
+        for (const k of ['scale', 'x', 'y', 'rotation']) delete c.keyframes[k];
+        Object.assign(c.keyframes, p.apply(c));
+        App.emit('change', {});
+        UI.toast('Movimento "' + p.name + '" aplicado');
+      } }));
+    }
+    body.append(mv);
+
+    body.append(UI.h('h4', { class: 'panel-sub', text: 'Surgir e sumir' }));
+    const tr = [
+      { name: 'Surgir', fi: 1, fo: null }, { name: 'Sumir', fi: null, fo: 1 }, { name: 'Surgir e sumir', fi: 1, fo: 1 }, { name: 'Sem fades', fi: 0, fo: 0 },
+    ];
+    const list = UI.h('div', { class: 'chip-row' });
+    for (const t of tr) {
+      list.append(UI.h('button', { class: 'chip', disabled: !sel, text: t.name, onclick: () => {
         const c = App.selected();
         if (!c) return;
         App.checkpoint();
         if (t.fi !== null) c.fadeIn = Math.min(t.fi, c.duration / 2);
         if (t.fo !== null) c.fadeOut = Math.min(t.fo, c.duration / 2);
         App.emit('change', {});
-        UI.toast('Transição aplicada');
-      });
-      list.append(b);
+      } }));
     }
     body.append(list);
-    body.append(UI.h('p', { class: 'panel-hint small', text: 'Dica: para uma transição suave entre dois vídeos, coloque o segundo numa faixa acima, sobrepondo um pouco o primeiro, e use "Surgir".' }));
+  }
+
+  function renderTemplates(body) {
+    body.append(UI.h('p', { class: 'panel-hint', text: 'Elementos prontos e animados. Clique para colocar no cursor (a abertura vai para o início e a tela final para o fim) ou arraste para a linha do tempo.' }));
+    const grid = UI.h('div', { class: 'tpl-grid' });
+    for (const t of App.templates.list) {
+      const card = UI.h('button', { class: 'tpl-card', draggable: 'true', html: `<span class="tpl-ic">${UI.icon(t.icon, 22)}</span><b></b><small></small>` });
+      card.querySelector('b').textContent = t.name;
+      card.querySelector('small').textContent = t.desc;
+      card.addEventListener('click', () => App.templates.insert(t.id));
+      card.addEventListener('dragstart', (e) => e.dataTransfer.setData('application/x-template', t.id));
+      grid.append(card);
+    }
+    body.append(grid);
+  }
+
+  let soundCache = null;
+  let player = null;
+  function previewSound(p, btn) {
+    if (player) { player.pause(); if (player.btn) player.btn.innerHTML = UI.icon('play', 14); }
+    if (player && player.src === App.fileUrl(p)) { player = null; return; }
+    player = new Audio(App.fileUrl(p));
+    player.btn = btn;
+    btn.innerHTML = UI.icon('pause', 14);
+    player.onended = () => { btn.innerHTML = UI.icon('play', 14); player = null; };
+    player.play().catch(() => {});
+  }
+  function soundRow(item) {
+    const row = UI.h('div', { class: 'snd-row', draggable: 'true', title: item.path });
+    const play = UI.h('button', { class: 'icon-btn sm', title: 'Ouvir', html: UI.icon('play', 14) });
+    play.addEventListener('click', () => previewSound(item.path, play));
+    const add = UI.h('button', { class: 'icon-btn sm', title: 'Colocar no cursor', html: UI.icon('plus', 15) });
+    add.addEventListener('click', () => App.importFiles([item.path], { start: App.time, trackId: item.kind === 'music' ? (App.project.tracks.find((t) => t.role === 'music') || {}).id : undefined, role: item.kind === 'music' ? 'music' : null }));
+    row.append(play, UI.h('span', { class: 'snd-name', text: item.name }), add);
+    row.addEventListener('dragstart', (e) => e.dataTransfer.setData('application/x-sound', item.path));
+    return row;
+  }
+  async function renderSounds(body) {
+    body.append(UI.h('p', { class: 'panel-hint', text: 'Efeitos sonoros e trilhas criados pelo próprio editor — livres de direitos autorais. Clique em ▶ para ouvir e em + para colocar no cursor.' }));
+    const box = UI.h('div', { class: 'snd-list', html: '<p class="hint">Preparando os sons…</p>' });
+    body.append(box);
+    if (!soundCache) soundCache = await window.api.soundLibrary().catch(() => []);
+    if (tab !== 'sounds') return;
+    box.innerHTML = '';
+    box.append(UI.h('h4', { class: 'panel-sub', text: 'Efeitos sonoros' }));
+    soundCache.filter((x) => x.kind === 'sfx').forEach((x) => box.append(soundRow(x)));
+    box.append(UI.h('h4', { class: 'panel-sub', text: 'Trilhas de fundo' }));
+    soundCache.filter((x) => x.kind === 'music').forEach((x) => box.append(soundRow(x)));
+
+    body.append(UI.h('h4', { class: 'panel-sub', text: 'Minha pasta de músicas' }));
+    const folder = localStorage.getItem('music-folder');
+    const pick = UI.h('button', { class: 'btn sm', html: UI.icon('folder', 15) + '<span>' + (folder ? 'Trocar pasta' : 'Escolher pasta com músicas') + '</span>' });
+    pick.addEventListener('click', async () => {
+      const d = await window.api.openFileDialog({ title: 'Pasta com suas músicas', folder: true });
+      if (d) { localStorage.setItem('music-folder', d); render(); }
+    });
+    body.append(pick);
+    if (folder) {
+      body.append(UI.h('p', { class: 'hint', text: folder }));
+      const search = UI.h('input', { type: 'search', class: 'text-input', placeholder: 'Buscar música…' });
+      const list = UI.h('div', { class: 'snd-list' });
+      body.append(search, list);
+      const files = await window.api.scanAudioFolder(folder).catch(() => []);
+      const draw = () => {
+        list.innerHTML = '';
+        const q = search.value.trim().toLowerCase();
+        const f = files.filter((x) => !q || x.name.toLowerCase().includes(q) || x.folder.toLowerCase().includes(q)).slice(0, 300);
+        if (!f.length) list.append(UI.h('p', { class: 'hint', text: files.length ? 'Nada encontrado.' : 'Nenhum arquivo de áudio nessa pasta.' }));
+        f.forEach((x) => list.append(soundRow({ name: (x.folder ? x.folder + ' / ' : '') + x.name.replace(/\.[^.]+$/, ''), path: x.path, kind: 'music' })));
+      };
+      search.addEventListener('input', draw);
+      draw();
+    }
+    const yt = UI.h('button', { class: 'btn sm ghost', html: UI.icon('globe', 15) + '<span>Músicas grátis: Biblioteca de áudio do YouTube</span>' });
+    yt.addEventListener('click', () => window.api.openExternal('https://studio.youtube.com/channel/UC/music'));
+    body.append(yt, UI.h('p', { class: 'panel-hint small', text: 'Baixe músicas da biblioteca do YouTube (ou de onde preferir) para a sua pasta, e elas aparecem aqui.' }));
   }
 
   function renderElements(body) {

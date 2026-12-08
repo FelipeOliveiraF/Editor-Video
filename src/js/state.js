@@ -7,6 +7,7 @@
     filePath: null,
     dirty: false,
     selectedId: null,
+    selection: [], // ids selecionados (o principal é selectedId)
     time: 0,
     playing: false,
     zoom: 60, // pixels por segundo na linha do tempo
@@ -70,6 +71,9 @@
         { id: App.uid(), type: 'audio', name: 'Áudio 2', muted: false, hidden: false },
       ],
       clips: [],
+      markers: [],
+      range: null,
+      audio: { duck: true, duckLevel: 0.3 },
     };
     resetSession(null);
   };
@@ -77,9 +81,22 @@
   App.loadProject = (obj, filePath) => {
     if (!obj || !obj.settings || !Array.isArray(obj.clips) || !Array.isArray(obj.tracks)) throw new Error('Arquivo de projeto inválido.');
     obj.media = obj.media || [];
+    obj.markers = obj.markers || [];
+    obj.range = obj.range || null;
+    obj.audio = Object.assign({ duck: true, duckLevel: 0.3 }, obj.audio || {});
+    for (const t of obj.tracks) { if (!t.id) t.id = App.uid(); }
     for (const c of obj.clips) {
+      if (!c.id) c.id = App.uid();
       c.transform = Object.assign(G.defaultTransform(), c.transform || {});
       c.filters = Object.assign(G.defaultFilters(), c.filters || {});
+      c.crop = Object.assign(G.defaultCrop(), c.crop || {});
+      c.chroma = Object.assign(G.defaultChroma(), c.chroma || {});
+      c.keyframes = c.keyframes || {};
+      if (c.in === undefined) c.in = 0;
+      if (c.speed === undefined) c.speed = 1;
+      if (c.volume === undefined) c.volume = 1;
+      if (c.fadeIn === undefined) c.fadeIn = 0;
+      if (c.fadeOut === undefined) c.fadeOut = 0;
       if (c.kind === 'text') c.text = Object.assign(App.defaultText(), c.text || {});
     }
     App.project = obj;
@@ -89,6 +106,7 @@
   function resetSession(filePath) {
     App.filePath = filePath || null;
     App.selectedId = null;
+    App.selection = [];
     App.time = 0;
     App.playing = false;
     undoStack.length = 0;
@@ -133,6 +151,7 @@
     const o = JSON.parse(s);
     App.project = o.project;
     App.selectedId = o.selectedId && o.project.clips.some((c) => c.id === o.selectedId) ? o.selectedId : null;
+    App.selection = App.selectedId ? [App.selectedId] : [];
     lastKey = null;
     App.setDirty(true);
     App.emit('project-settings');
@@ -199,7 +218,8 @@
   // ---------- Clipes ----------
   App.makeClip = (kind, props) => ({
     id: App.uid(), kind, trackId: null, mediaId: null, start: 0, duration: 5, in: 0, speed: 1, volume: 1, muted: false,
-    fadeIn: 0, fadeOut: 0, transform: G.defaultTransform(), filters: G.defaultFilters(), ...props,
+    fadeIn: 0, fadeOut: 0, transform: G.defaultTransform(), filters: G.defaultFilters(), crop: G.defaultCrop(), chroma: G.defaultChroma(),
+    keyframes: {}, transition: null, enhance: false, ...props,
   });
 
   // Duração máxima que o clipe pode ter a partir do ponto de entrada (limite do arquivo).
@@ -287,6 +307,29 @@
       for (const x of App.project.clips) if (x.trackId === c.trackId && x.start >= c.start + c.duration - 1e-3) x.start -= c.duration;
     }
     if (App.selectedId === id) App.selectedId = null;
+    App.selection = App.selection.filter((x) => x !== id);
+    App.magnetize();
+    App.emit('change', { structural: true });
+    App.emit('select');
+  };
+
+  // Exclui todos os selecionados (com ou sem fechar os espaços).
+  App.deleteSelected = (ripple = false) => {
+    const list = App.selectedClips();
+    if (!list.length) return UI.toast('Selecione um clipe para excluir.', 'warn');
+    if (list.length === 1) return App.deleteClip(list[0].id, ripple);
+    App.checkpoint();
+    const ids = new Set(list.map((c) => c.id));
+    App.project.clips = App.project.clips.filter((c) => !ids.has(c.id));
+    if (ripple) {
+      // fecha os espaços de trás para frente, faixa por faixa
+      for (const c of list.slice().sort((a, b) => b.start - a.start)) {
+        for (const x of App.project.clips) if (x.trackId === c.trackId && x.start >= c.start + c.duration - 1e-3) x.start -= c.duration;
+      }
+    }
+    App.selectedId = null;
+    App.selection = [];
+    App.magnetize();
     App.emit('change', { structural: true });
     App.emit('select');
   };
@@ -299,6 +342,7 @@
     else copy.trackId = App.findTrack(copy.kind, copy.start, copy.duration, copy.kind === 'text' ? 'top' : 'bottom').id;
     App.project.clips.push(copy);
     App.selectedId = copy.id;
+    App.selection = [copy.id];
   }
 
   App.duplicateClip = (id) => {
@@ -314,17 +358,24 @@
   };
 
   App.copyClip = (id) => {
-    const c = App.clip(id);
-    if (!c) return;
-    App.clipboard = JSON.parse(JSON.stringify(c));
-    UI.toast('Clipe copiado');
+    const list = App.selectedClips().length > 1 ? App.selectedClips() : [App.clip(id)].filter(Boolean);
+    if (!list.length) return;
+    App.clipboard = JSON.parse(JSON.stringify(list));
+    UI.toast(list.length > 1 ? list.length + ' clipes copiados' : 'Clipe copiado');
   };
 
   App.pasteClip = (at, trackId) => {
     if (!App.clipboard) return UI.toast('Nada copiado ainda', 'warn');
     App.checkpoint();
-    const copy = JSON.parse(JSON.stringify(App.clipboard));
-    placeCopy(copy, trackId || copy.trackId, at === undefined ? App.time : at);
+    const list = JSON.parse(JSON.stringify(Array.isArray(App.clipboard) ? App.clipboard : [App.clipboard]));
+    const t0 = Math.min(...list.map((c) => c.start));
+    const base = at === undefined ? App.time : at;
+    const ids = [];
+    for (const copy of list) {
+      placeCopy(copy, list.length === 1 ? trackId || copy.trackId : copy.trackId, base + (copy.start - t0));
+      ids.push(copy.id);
+    }
+    App.selection = ids;
     App.emit('change', { structural: true });
     App.emit('select');
   };
@@ -361,10 +412,34 @@
     clip.fadeOut = Math.min(clip.fadeOut, newDur / 2);
   };
 
-  App.select = (id) => {
-    if (App.selectedId === id) return;
+  // Seleção. additive = Ctrl/Shift (adiciona ou remove da seleção).
+  App.select = (id, additive = false) => {
+    if (additive && id) {
+      if (App.selection.includes(id)) {
+        App.selection = App.selection.filter((x) => x !== id);
+        if (App.selectedId === id) App.selectedId = App.selection[App.selection.length - 1] || null;
+      } else {
+        App.selection = App.selection.concat(id);
+        App.selectedId = id;
+      }
+      App.emit('select');
+      return;
+    }
+    if (App.selectedId === id && App.selection.length <= 1) return;
     App.selectedId = id;
+    App.selection = id ? [id] : [];
     App.emit('select');
+  };
+  App.selectMany = (ids) => {
+    App.selection = ids.slice();
+    App.selectedId = ids[ids.length - 1] || null;
+    App.emit('select');
+  };
+  App.isSelected = (id) => App.selection.includes(id) || App.selectedId === id;
+  App.selectedClips = () => {
+    const ids = new Set(App.selection);
+    if (App.selectedId) ids.add(App.selectedId);
+    return App.project.clips.filter((c) => ids.has(c.id));
   };
 
   App.seek = (t) => {
@@ -380,8 +455,201 @@
     App.emit('play');
   };
 
+  // ---------- Keyframes ----------
+  // Define uma propriedade animável: se ela tem keyframes, grava/atualiza o keyframe no instante atual.
+  App.setAnimProp = (c, prop, value) => {
+    const list = c.keyframes && c.keyframes[prop];
+    if (list && list.length) {
+      const local = G.clamp(App.time - c.start, 0, c.duration);
+      const near = list.find((k) => Math.abs(k.t - local) < 0.5 / App.project.settings.fps);
+      if (near) near.v = value;
+      else { list.push({ t: +local.toFixed(3), v: value, e: 'ease' }); list.sort((a, b) => a.t - b.t); }
+    } else if (prop === 'volume') c.volume = value;
+    else c.transform[prop] = value;
+  };
+  App.getAnimProp = (c, prop) => {
+    const base = prop === 'volume' ? (c.volume === undefined ? 1 : c.volume) : c.transform[prop];
+    return G.kf(c, prop, App.time - c.start, base);
+  };
+  App.kfAtTime = (c, prop) => {
+    const list = c.keyframes && c.keyframes[prop];
+    if (!list) return null;
+    const local = App.time - c.start;
+    return list.find((k) => Math.abs(k.t - local) < 0.5 / App.project.settings.fps) || null;
+  };
+  // Liga/desliga um keyframe da propriedade no instante atual.
+  App.toggleKeyframe = (c, prop) => {
+    c.keyframes = c.keyframes || {};
+    const local = G.clamp(App.time - c.start, 0, c.duration);
+    const cur = App.getAnimProp(c, prop);
+    const list = c.keyframes[prop] || (c.keyframes[prop] = []);
+    const near = App.kfAtTime(c, prop);
+    if (near) {
+      list.splice(list.indexOf(near), 1);
+      if (!list.length) {
+        delete c.keyframes[prop];
+        if (prop === 'volume') c.volume = cur; else c.transform[prop] = cur;
+      }
+    } else {
+      list.push({ t: +local.toFixed(3), v: cur, e: 'ease' });
+      list.sort((a, b) => a.t - b.t);
+    }
+  };
+  App.clearKeyframes = (c, prop) => {
+    const cur = App.getAnimProp(c, prop);
+    if (c.keyframes) delete c.keyframes[prop];
+    if (prop === 'volume') c.volume = cur; else c.transform[prop] = cur;
+  };
+
+  // Presets de movimento (efeito Ken Burns, zoom de destaque etc.)
+  App.MOTION_PRESETS = [
+    { id: 'kb-in', name: 'Aproximar devagar', apply: (c) => ({ scale: [{ t: 0, v: 1, e: 'linear' }, { t: c.duration, v: 1.12, e: 'linear' }] }) },
+    { id: 'kb-out', name: 'Afastar devagar', apply: (c) => ({ scale: [{ t: 0, v: 1.12, e: 'linear' }, { t: c.duration, v: 1, e: 'linear' }] }) },
+    { id: 'pan-r', name: 'Panorâmica →', apply: (c) => ({ scale: [{ t: 0, v: 1.15 }], x: [{ t: 0, v: -0.06, e: 'linear' }, { t: c.duration, v: 0.06, e: 'linear' }] }) },
+    { id: 'pan-l', name: 'Panorâmica ←', apply: (c) => ({ scale: [{ t: 0, v: 1.15 }], x: [{ t: 0, v: 0.06, e: 'linear' }, { t: c.duration, v: -0.06, e: 'linear' }] }) },
+    { id: 'punch', name: 'Zoom de destaque', apply: (c) => ({ scale: [{ t: 0, v: 1 }, { t: Math.min(0.25, c.duration / 3), v: 1.25, e: 'ease' }] }) },
+    { id: 'shake', name: 'Tremida', apply: (c) => { const k = []; for (let t = 0, i = 0; t <= Math.min(c.duration, 0.6); t += 0.06, i++) k.push({ t: +t.toFixed(3), v: (i % 2 ? 1 : -1) * 0.012 * (1 - t / 0.6), e: 'linear' }); k.push({ t: Math.min(c.duration, 0.66), v: 0 }); return { scale: [{ t: 0, v: 1.05 }], x: k }; } },
+  ];
+
+  // ---------- Marcadores, capítulos e trecho In/Out ----------
+  App.addMarker = (t = App.time, label) => {
+    App.checkpoint();
+    const m = { id: App.uid(), t: +t.toFixed(3), label: label || 'Capítulo ' + (App.project.markers.length + 1) };
+    App.project.markers.push(m);
+    App.project.markers.sort((a, b) => a.t - b.t);
+    App.emit('change', { light: true, from: 'markers' });
+    App.emit('markers');
+    return m;
+  };
+  App.removeMarker = (id) => {
+    App.checkpoint();
+    App.project.markers = App.project.markers.filter((m) => m.id !== id);
+    App.emit('markers');
+    App.emit('change', { light: true, from: 'markers' });
+  };
+  App.setRange = (which) => {
+    App.checkpoint();
+    const r = App.project.range || { in: 0, out: App.duration() };
+    if (which === 'in') r.in = App.time;
+    if (which === 'out') r.out = App.time;
+    if (r.out <= r.in) { if (which === 'in') r.out = Math.max(r.in + 1, App.duration()); else r.in = Math.max(0, r.out - 1); }
+    App.project.range = which === 'clear' ? null : r;
+    App.emit('markers');
+    App.emit('change', { light: true, from: 'range' });
+  };
+
+  // ---------- Linha do tempo magnética ----------
+  // Na faixa principal não ficam buracos: os clipes encostam uns nos outros e os elementos
+  // "presos" a eles (nas outras faixas) andam junto.
+  App.magnetize = () => {
+    if (!App.project.settings.magnetic) return;
+    const base = App.baseTrack('video');
+    if (!base) return;
+    const main = App.clipsOn(base.id);
+    let cursor = 0;
+    for (const b of main) {
+      const delta = cursor - b.start;
+      if (Math.abs(delta) > 1e-4) {
+        const attached = App.project.clips.filter((x) => x.trackId !== base.id && x.start >= b.start - 1e-3 && x.start < b.start + b.duration - 1e-3);
+        b.start = cursor;
+        for (const x of attached) x.start = Math.max(0, x.start + delta);
+      }
+      cursor = b.start + b.duration;
+    }
+  };
+
+  // ---------- Cortes de trechos (silêncios, edição pelo texto) ----------
+  // Remove trechos [a,b] da linha do tempo fechando o espaço. Clipes em "cutIds" são cortados;
+  // os outros que atravessam o trecho (ex.: música) só encurtam, para não "pular".
+  App.cutRanges = (ranges, cutIds) => {
+    const rs = ranges.filter((r) => r[1] - r[0] > 0.02).sort((a, b) => b[0] - a[0]);
+    for (const [a, b] of rs) {
+      const len = b - a;
+      const next = [];
+      for (const c of App.project.clips) {
+        const end = c.start + c.duration;
+        if (end <= a + 1e-4) { next.push(c); continue; }
+        if (c.start >= b - 1e-4) { c.start -= len; next.push(c); continue; }
+        // sobrepõe o trecho
+        if (cutIds && !cutIds.has(c.id) && !(c.start >= a && end <= b)) {
+          if (c.start < a) { c.duration = Math.max(0.05, c.duration - Math.min(end, b) + a); next.push(c); }
+          else { const cut = b - c.start; c.start = a; c.duration = Math.max(0.05, c.duration - cut); c.in = (c.in || 0) + cut * (c.speed || 1); next.push(c); }
+          continue;
+        }
+        if (c.start < a) {
+          // parte da esquerda
+          const left = c;
+          if (end > b) {
+            const right = JSON.parse(JSON.stringify(c));
+            right.id = App.uid();
+            right.start = a;
+            right.in = (c.in || 0) + (b - c.start) * (c.speed || 1);
+            right.duration = end - b;
+            right.fadeIn = 0;
+            right.transition = null;
+            if (right.kind === 'text' && right.text.words) right.text.words = shiftWords(right.text.words, -(b - c.start));
+            next.push(right);
+          }
+          left.duration = a - c.start;
+          left.fadeOut = Math.min(left.fadeOut || 0, left.duration / 2);
+          next.push(left);
+        } else if (end > b) {
+          const cut = b - c.start;
+          c.in = (c.in || 0) + cut * (c.speed || 1);
+          c.duration = end - b;
+          c.start = a;
+          c.fadeIn = Math.min(c.fadeIn || 0, c.duration / 2);
+          c.transition = null;
+          if (c.kind === 'text' && c.text.words) c.text.words = shiftWords(c.text.words, -cut);
+          next.push(c);
+        }
+        // totalmente dentro: some
+      }
+      App.project.clips = next.filter((c) => c.duration > 0.04);
+      for (const mk of App.project.markers) { if (mk.t >= b) mk.t -= len; else if (mk.t > a) mk.t = a; }
+    }
+    const ids = new Set(App.project.clips.map((c) => c.id));
+    App.selection = App.selection.filter((id) => ids.has(id));
+    if (App.selectedId && !ids.has(App.selectedId)) App.selectedId = null;
+  };
+  function shiftWords(words, d) {
+    return words.map((w) => ({ ...w, s: +(w.s + d).toFixed(3), e: +(w.e + d).toFixed(3) }));
+  }
+
+  // Cópia do projeto só com o trecho [a,b], começando em 0 (exportar trecho e criar Shorts).
+  App.sliceProject = (proj, a, b) => {
+    const p = JSON.parse(JSON.stringify(proj));
+    const out = [];
+    for (const c of p.clips) {
+      const end = c.start + c.duration;
+      if (end <= a + 1e-3 || c.start >= b - 1e-3) continue;
+      if (c.start < a) {
+        const cut = a - c.start;
+        c.in = (c.in || 0) + cut * (c.speed || 1);
+        c.duration -= cut;
+        c.start = a;
+        c.fadeIn = 0;
+        c.transition = null;
+        if (c.keyframes) for (const k of Object.keys(c.keyframes)) c.keyframes[k] = c.keyframes[k].map((x) => ({ ...x, t: x.t - cut }));
+        if (c.kind === 'text' && c.text.words) c.text.words = shiftWords(c.text.words, -cut);
+      }
+      if (c.start + c.duration > b) { c.duration = b - c.start; c.fadeOut = 0; }
+      c.start -= a;
+      out.push(c);
+    }
+    p.clips = out;
+    p.markers = (p.markers || []).filter((m) => m.t >= a && m.t < b).map((m) => ({ ...m, t: m.t - a }));
+    p.range = null;
+    return p;
+  };
+
   App.clipLabel = (c) => {
-    if (c.kind === 'text') return (c.text && c.text.content.split('\n')[0]) || 'Texto';
+    if (c.kind === 'text') {
+      const st = c.text && c.text.style;
+      if (st === 'subscribe') return 'Inscreva-se';
+      if (st === 'endcard') return 'Tela final';
+      return (c.text && c.text.content.split('\n')[0]) || 'Texto';
+    }
     if (c.kind === 'color') return 'Cor sólida';
     const m = App.media(c.mediaId);
     return m ? m.name : 'Mídia ausente';
