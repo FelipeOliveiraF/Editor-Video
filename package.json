@@ -34,10 +34,11 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "shortcutName": "Editor de Vídeo"
+      "shortcutName": "Editor de Vídeo",
+      "artifactName": "EditorDeVideo-Instalador.exe"
     },
     "portable": {
-      "artifactName": "EditorDeVideo-Portatil-${version}.exe"
+      "artifactName": "EditorDeVideo-Portatil.exe"
     }
   },
   "dependencies": {

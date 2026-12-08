@@ -1,0 +1,41 @@
+# Gera o instalador do Windows e publica numa "Release" do GitHub.
+# Como usar: crie uma tag de versão (ex.: git tag v1.1.0 && git push origin v1.1.0).
+# Também pode ser rodado à mão na aba "Actions" do GitHub.
+name: Gerar instalador
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Montar instalador e versão portátil
+        run: npx electron-builder --win nsis portable --publish never
+      - name: Publicar na Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Editor de Vídeo ${{ github.ref_name }}
+          files: |
+            dist/EditorDeVideo-Instalador.exe
+            dist/EditorDeVideo-Portatil.exe
+      - name: Guardar arquivos (execução manual)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: instalador
+          path: |
+            dist/EditorDeVideo-Instalador.exe
+            dist/EditorDeVideo-Portatil.exe
