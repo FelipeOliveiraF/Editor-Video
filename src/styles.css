@@ -491,3 +491,27 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .queue-row .q-info small { color: var(--muted); }
 .queue-row.error { border-color: #f43f5e88; }
 .queue-row.done .progress-fill { background: #22c55e; }
+
+/* ---------- React ---------- */
+.react-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.react-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 9px; border-radius: 9px; background: linear-gradient(160deg, #262b37, #171a21); border: 1px solid var(--line); text-align: left; cursor: pointer; }
+.react-card:hover { border-color: var(--accent); }
+.react-card.active { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(124, 92, 255, .35); }
+.react-card b { font-size: 12.5px; }
+.react-card small { font-size: 11px; color: var(--dim); line-height: 1.35; }
+.react-diagram { display: block; align-self: center; margin-bottom: 4px; border-radius: 4px; overflow: hidden; }
+.react-diagram .rd-bg { fill: #0d0f14; }
+.react-diagram .rd-cam { fill: #3b4255; stroke: #e7e9ee; stroke-width: .8; }
+.react-diagram .rd-face { fill: #aab1c3; }
+.react-diagram .rd-content { fill: #7c5cff; stroke: #c9bcff; stroke-width: .8; }
+.react-diagram .rd-play { fill: #fff; }
+.react-panel { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.react-panel .panel-sub { display: flex; align-items: center; gap: 6px; margin-top: 0; }
+.react-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.react-file { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.react-file .select { max-width: 220px; }
+.react-file-name { font-size: 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.react-file-name.ok { color: var(--text); }
+.react-range { display: flex; align-items: center; gap: 8px; }
+.react-range input { flex: 1; }
+.react-val { font-size: 12px; color: var(--dim); min-width: 36px; text-align: right; }

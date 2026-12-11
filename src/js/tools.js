@@ -733,9 +733,10 @@
   let rec = null;
   T.isRecording = () => !!rec;
 
-  T.recordDialog = async () => {
+  T.recordDialog = async (preset) => {
     if (rec) return T.stopRecording();
-    let mode = localStorage.getItem('rec-mode') || 'screen';
+    let mode = typeof preset === 'string' ? preset : localStorage.getItem('rec-mode') || 'screen';
+    let reactLayout = localStorage.getItem('react-layout') || 'classic';
     const sources = await window.api.captureSources().catch(() => []);
     let source = (sources.find((s) => s.screen) || sources[0] || {}).id;
     let devices = [];
@@ -751,6 +752,7 @@
       { id: 'screencam', name: 'Tela + webcam', icon: 'pip', desc: 'Tela e você no canto' },
       { id: 'cam', name: 'Webcam', icon: 'webcam', desc: 'Só a câmera' },
       { id: 'voice', name: 'Narração', icon: 'mic', desc: 'Grava sua voz por cima do vídeo' },
+      { id: 'react', name: 'React', icon: 'film', desc: 'O vídeo que você assiste + você, já montado' },
     ];
     const modeRow = h('div', { class: 'rec-modes' });
     const srcGrid = h('div', { class: 'src-grid' });
@@ -767,11 +769,15 @@
     const camField = h('div', { class: 'field' }, h('label', { text: 'Câmera' }), cams.length ? camSel : h('p', { class: 'hint warn', text: 'Nenhuma câmera encontrada.' }));
     const sysField = h('label', { class: 'check' }, sysAudio, ' Gravar também o som do computador');
     const playField = h('label', { class: 'check' }, playAlong, ' Tocar o vídeo enquanto narro (use fone de ouvido)');
+    const reactField = h('div', { class: 'field' }, h('label', { text: 'Layout do React' }), App.react.layoutPicker(reactLayout, (id) => { reactLayout = id; }),
+      h('p', { class: 'hint', text: 'Em "O que gravar", escolha a janela do navegador com o vídeo. Use fone de ouvido para o som do vídeo não vazar no microfone. Dá para trocar o layout depois em Modelos › React.' }));
     const refresh = () => {
       modeRow.querySelectorAll('.rec-mode').forEach((b) => b.classList.toggle('active', b.dataset.m === mode));
-      srcField.style.display = mode === 'screen' || mode === 'screencam' ? '' : 'none';
-      camField.style.display = mode === 'cam' || mode === 'screencam' ? '' : 'none';
-      sysField.style.display = mode === 'screen' || mode === 'screencam' ? '' : 'none';
+      const scr = mode === 'screen' || mode === 'screencam' || mode === 'react';
+      srcField.style.display = scr ? '' : 'none';
+      camField.style.display = mode === 'cam' || mode === 'screencam' || mode === 'react' ? '' : 'none';
+      sysField.style.display = scr ? '' : 'none';
+      reactField.style.display = mode === 'react' ? '' : 'none';
       playField.style.display = mode === 'voice' ? '' : 'none';
     };
     for (const m of modes) {
@@ -788,16 +794,17 @@
     refresh();
     const ok = await UI.modal({
       title: 'Gravar',
-      body: h('div', { class: 'form-col' }, modeRow, srcField, camField, h('div', { class: 'field' }, h('label', { text: 'Microfone' }), micSel), sysField, playField,
+      body: h('div', { class: 'form-col' }, modeRow, srcField, camField, h('div', { class: 'field' }, h('label', { text: 'Microfone' }), micSel), sysField, playField, reactField,
         h('p', { class: 'hint', text: 'As gravações ficam em Vídeos › "Editor de Vídeo - Gravações" e entram sozinhas na linha do tempo, no cursor.' })),
       width: 720,
       buttons: [{ label: 'Cancelar', value: false }, { label: 'Começar a gravar', value: true, primary: true }],
     });
     if (!ok) return;
     localStorage.setItem('rec-mode', mode);
+    if (mode === 'react') localStorage.setItem('react-layout', reactLayout);
     localStorage.setItem('rec-sys', sysAudio.checked ? '1' : '0');
     try {
-      await startRecording({ mode, source, mic: micSel.value, cam: camSel.value, sys: sysAudio.checked, playAlong: playAlong.checked });
+      await startRecording({ mode, source, mic: micSel.value, cam: camSel.value, sys: sysAudio.checked, playAlong: playAlong.checked, layout: reactLayout });
     } catch (e) {
       UI.toast('Não foi possível começar a gravar: ' + e.message, 'error', 6000);
       cleanupRec();
@@ -832,21 +839,23 @@
       for (const t of tracks) ac.createMediaStreamSource(new MediaStream([t])).connect(dest);
       return dest.stream.getAudioTracks();
     };
-    if (o.mode === 'screen' || o.mode === 'screencam') {
+    const react = o.mode === 'react';
+    if (o.mode === 'screen' || o.mode === 'screencam' || react) {
       await window.api.setCapture({ id: o.source, audio: o.sys });
       const disp = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: o.sys });
       streams.push(disp);
-      const audioTracks = [...disp.getAudioTracks(), ...(mic ? mic.getAudioTracks() : [])];
+      // no React o microfone vai junto com a webcam (volumes separados na edição)
+      const audioTracks = [...disp.getAudioTracks(), ...(mic && !react ? mic.getAudioTracks() : [])];
       const s = new MediaStream([...disp.getVideoTracks(), ...(audioTracks.length ? mix(audioTracks) : [])]);
-      recs.push(Object.assign(await recorderFor(s, 'Tela', true), { role: 'screen' }));
+      recs.push(Object.assign(await recorderFor(s, react ? 'React - Video' : 'Tela', true), { role: react ? 'react-content' : 'screen' }));
     }
-    if (o.mode === 'cam' || o.mode === 'screencam') {
+    if (o.mode === 'cam' || o.mode === 'screencam' || react) {
       if (!o.cam) throw new Error('Nenhuma câmera escolhida.');
       const cam = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: o.cam }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
       streams.push(cam);
       const tracks = [...cam.getVideoTracks()];
-      if (o.mode === 'cam' && mic) tracks.push(...mic.getAudioTracks());
-      recs.push(Object.assign(await recorderFor(new MediaStream(tracks), 'Webcam', true), { role: o.mode === 'cam' ? 'cam' : 'pip' }));
+      if ((o.mode === 'cam' || react) && mic) tracks.push(...mic.getAudioTracks());
+      recs.push(Object.assign(await recorderFor(new MediaStream(tracks), react ? 'React - Webcam' : 'Webcam', true), { role: react ? 'react-cam' : o.mode === 'cam' ? 'cam' : 'pip' }));
     }
     if (o.mode === 'voice') {
       if (!mic) throw new Error('Escolha um microfone para narrar.');
@@ -864,7 +873,7 @@
     document.body.append(bar);
     const t0 = Date.now();
     const timer = setInterval(() => { bar.querySelector('.rec-time').textContent = UI.fmtTime((Date.now() - t0) / 1000, false); }, 500);
-    rec = { recs, streams, bar, timer, startAt, ac, mode: o.mode };
+    rec = { recs, streams, bar, timer, startAt, ac, mode: o.mode, layout: o.layout };
     App.emit('recording');
     // se o usuário parar o compartilhamento pela barra do sistema
     streams.forEach((s) => s.getVideoTracks().forEach((t) => t.addEventListener('ended', () => T.stopRecording())));
@@ -894,6 +903,17 @@
     UI.toast('Gravação salva. Colocando na linha do tempo…');
     // coloca na linha do tempo
     const at = r.startAt;
+    if (r.mode === 'react') {
+      const content = files.find((f) => f.role === 'react-content');
+      const cam = files.find((f) => f.role === 'react-cam');
+      if (content && content.path && cam && cam.path) {
+        try {
+          await App.react.build({ contentPath: content.path, camPath: cam.path, layout: r.layout, start: at, contentVolume: 0.8 });
+          UI.toast('React pronto! Troque o layout em Modelos › React.');
+        } catch (e) { UI.toast('Não consegui montar o React: ' + e.message, 'error', 6000); }
+        return;
+      }
+    }
     for (const f of files) {
       if (!f.path) continue;
       let trackId;

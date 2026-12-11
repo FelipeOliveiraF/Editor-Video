@@ -6,8 +6,8 @@
   let root, tab = 'media';
 
   // ---------- Importação ----------
-  App.importFiles = async (paths, place) => {
-    if (!paths || !paths.length) return;
+  App.importFiles = async (paths, place, opts = {}) => {
+    if (!paths || !paths.length) return [];
     const added = [];
     let offset = 0;
     for (const p of paths) {
@@ -42,8 +42,10 @@
         App.emit('select');
       }
     }
+    if (opts.quiet) return added;
     if (added.length && !place) UI.toast(added.length === 1 ? 'Arquivo importado. Clique no + ou arraste para a linha do tempo.' : added.length + ' arquivos importados');
     if (tab !== 'media') M.setTab('media');
+    return added;
   };
 
   // Gera miniatura, forma de onda e (se o formato não tocar na prévia) uma cópia leve para a prévia.
@@ -158,7 +160,7 @@
     App.on('project', () => render());
     App.on('select', () => { if (tab === 'effects') render(); });
     App.on('transcripts', () => { if (tab === 'speech') render(); });
-    App.on('change', (d) => { if (tab === 'speech' && d && d.structural) render(); });
+    App.on('change', (d) => { if ((tab === 'speech' || tab === 'templates') && d && d.structural) render(); });
     M.setTab('media');
   };
 
@@ -333,6 +335,8 @@
   }
 
   function renderTemplates(body) {
+    App.react.renderPanel(body);
+    body.append(UI.h('div', { class: 'panel-sub', text: 'Elementos animados' }));
     body.append(UI.h('p', { class: 'panel-hint', text: 'Elementos prontos e animados. Clique para colocar no cursor (a abertura vai para o início e a tela final para o fim) ou arraste para a linha do tempo.' }));
     const grid = UI.h('div', { class: 'tpl-grid' });
     for (const t of App.templates.list) {

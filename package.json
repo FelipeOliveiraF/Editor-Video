@@ -1,7 +1,7 @@
 {
   "name": "editor-video",
   "productName": "Editor de Vídeo",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Editor de vídeo para desktop, completo e fácil de usar",
   "main": "main.js",
   "author": "Felipe",

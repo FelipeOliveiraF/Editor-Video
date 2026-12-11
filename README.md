@@ -19,6 +19,9 @@ Tudo roda no seu computador (inclusive a transcrição de fala).
 - **YouTube**: marcadores viram **capítulos** prontos para a descrição, **thumbnail** 1280×720, **Short 9:16** a partir de
   um trecho (I/O), área segura para Shorts.
 - **Gravação**: tela, tela + webcam (já entra como PiP), webcam ou narração por cima do vídeo.
+- **React**: grava a tela (o vídeo assistido) e a webcam ao mesmo tempo e monta sozinho em 6 layouts (clássico, clássico
+  invertido, vídeo + você no canto, bolinha, lado a lado, Short 9:16). Também monta a partir de dois vídeos prontos.
+  Troque o layout em Modelos › React.
 - **Exportação**: MP4, MOV, WebM, GIF, MP3, WAV; até 4K; **placa de vídeo** (NVIDIA/Intel/AMD); **fila de exportação**;
   só o trecho marcado.
 - **Linha de comando**: `--render projeto.vedproj --out video.mp4 --cortar-silencios --legendas karaoke --gpu`.
@@ -50,6 +53,7 @@ npm run dist     # gera o instalador e a versão portátil em dist```
 - `src/js/inspector.js`: painel de propriedades
 - `src/js/templates.js`: modelos prontos (abertura, inscreva-se, tela final…)
 - `src/js/tools.js`: silêncios, transcrição, legendas, edição pelo texto, capítulos, Short, thumbnail e gravação
+- `src/js/react.js`: modo React (layouts de vídeo + webcam, montar e trocar layout)
 - `src/js/export.js`: janela e fila de exportação
 - `src/js/app.js`: barra superior, atalhos, abrir/salvar, recuperação automática e modo linha de comando
 
