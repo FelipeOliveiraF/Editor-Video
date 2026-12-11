@@ -649,9 +649,33 @@ ipcMain.handle('capture-sources', async () => {
 });
 ipcMain.handle('set-capture', (e, choice) => { captureChoice = choice; return true; });
 
+// Pasta das gravações (o usuário pode escolher; fica salva em config.json)
+const configPath = () => path.join(app.getPath('userData'), 'config.json');
+const readConfig = () => { try { return JSON.parse(fs.readFileSync(configPath(), 'utf8')); } catch (e) { return {}; } };
+const writeConfig = (c) => fs.writeFileSync(configPath(), JSON.stringify(c, null, 2));
+const defaultRecDir = () => path.join(app.getPath('videos'), 'Editor Felipe - Gravações');
+function recDir() {
+  const custom = readConfig().recDir;
+  if (custom) { try { return ensure(custom); } catch (e) { /* pasta inacessível: usa a padrão */ } }
+  return ensure(defaultRecDir());
+}
+ipcMain.handle('rec-dir', () => ({ dir: recDir(), custom: !!readConfig().recDir }));
+ipcMain.handle('rec-dir-choose', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Onde salvar as gravações', defaultPath: recDir(), properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  writeConfig(Object.assign(readConfig(), { recDir: r.filePaths[0] }));
+  return { dir: recDir(), custom: true };
+});
+ipcMain.handle('rec-dir-reset', () => {
+  const c = readConfig();
+  delete c.recDir;
+  writeConfig(c);
+  return { dir: recDir(), custom: false };
+});
+
 const recFiles = new Map();
 ipcMain.handle('rec-open', (e, name) => {
-  const dir = ensure(path.join(app.getPath('videos'), 'Editor Felipe - Gravações'));
+  const dir = recDir();
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
   const file = path.join(dir, `${name} ${stamp}.webm`);
   const id = crypto.randomBytes(6).toString('hex');

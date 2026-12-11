@@ -791,11 +791,22 @@
       card.addEventListener('click', () => { source = s.id; srcGrid.querySelectorAll('.src-card').forEach((x) => x.classList.toggle('active', x === card)); });
       srcGrid.append(card);
     }
+    // Pasta onde as gravações são salvas
+    const dirName = h('span', { class: 'rec-dir-path' });
+    const dirReset = h('button', { class: 'btn sm', text: 'Usar a padrão' });
+    const showDir = (d) => { if (!d) return; dirName.textContent = d.dir; dirName.title = d.dir; dirReset.style.display = d.custom ? '' : 'none'; };
+    showDir(await window.api.recDir().catch(() => null));
+    dirReset.addEventListener('click', async () => showDir(await window.api.recDirReset()));
+    const dirField = h('div', { class: 'field' }, h('label', { text: 'Salvar gravações em' }),
+      h('div', { class: 'rec-dir' }, dirName,
+        h('button', { class: 'btn sm', html: I('folder', 14) + '<span>Trocar pasta</span>', onclick: async () => showDir(await window.api.recDirChoose()) }),
+        h('button', { class: 'btn sm', text: 'Abrir', title: 'Abrir a pasta no Explorador', onclick: () => window.api.openPath(dirName.textContent) }),
+        dirReset));
     refresh();
     const ok = await UI.modal({
       title: 'Gravar',
-      body: h('div', { class: 'form-col' }, modeRow, srcField, camField, h('div', { class: 'field' }, h('label', { text: 'Microfone' }), micSel), sysField, playField, reactField,
-        h('p', { class: 'hint', text: 'As gravações ficam em Vídeos › "Editor Felipe - Gravações" e entram sozinhas na linha do tempo, no cursor.' })),
+      body: h('div', { class: 'form-col' }, modeRow, srcField, camField, h('div', { class: 'field' }, h('label', { text: 'Microfone' }), micSel), sysField, playField, reactField, dirField,
+        h('p', { class: 'hint', text: 'As gravações entram sozinhas na linha do tempo, no cursor.' })),
       width: 720,
       buttons: [{ label: 'Cancelar', value: false }, { label: 'Começar a gravar', value: true, primary: true }],
     });
@@ -844,6 +855,7 @@
       await window.api.setCapture({ id: o.source, audio: o.sys });
       const disp = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: o.sys });
       streams.push(disp);
+      o.screenStream = disp;
       // no React o microfone vai junto com a webcam (volumes separados na edição)
       const audioTracks = [...disp.getAudioTracks(), ...(mic && !react ? mic.getAudioTracks() : [])];
       const s = new MediaStream([...disp.getVideoTracks(), ...(audioTracks.length ? mix(audioTracks) : [])]);
@@ -853,6 +865,7 @@
       if (!o.cam) throw new Error('Nenhuma câmera escolhida.');
       const cam = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: o.cam }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
       streams.push(cam);
+      o.camStream = cam;
       const tracks = [...cam.getVideoTracks()];
       if ((o.mode === 'cam' || react) && mic) tracks.push(...mic.getAudioTracks());
       recs.push(Object.assign(await recorderFor(new MediaStream(tracks), react ? 'React - Webcam' : 'Webcam', true), { role: react ? 'react-cam' : o.mode === 'cam' ? 'cam' : 'pip' }));
@@ -861,6 +874,7 @@
       if (!mic) throw new Error('Escolha um microfone para narrar.');
       recs.push(Object.assign(await recorderFor(new MediaStream(mic.getAudioTracks()), 'Narração', false), { role: 'voice' }));
     }
+    const live = livePreview(o, mic);
     // contagem regressiva
     const cd = h('div', { class: 'rec-countdown' });
     document.body.append(cd);
@@ -873,16 +887,127 @@
     document.body.append(bar);
     const t0 = Date.now();
     const timer = setInterval(() => { bar.querySelector('.rec-time').textContent = UI.fmtTime((Date.now() - t0) / 1000, false); }, 500);
-    rec = { recs, streams, bar, timer, startAt, ac, mode: o.mode, layout: o.layout };
+    rec = { recs, streams, bar, timer, startAt, ac, mode: o.mode, layout: o.layout, live };
+    if (live) live.setRecording(true);
     App.emit('recording');
     // se o usuário parar o compartilhamento pela barra do sistema
     streams.forEach((s) => s.getVideoTracks().forEach((t) => t.addEventListener('ended', () => T.stopRecording())));
   }
 
+  let pendingLive = null;
+  // Prévia ao vivo do que está sendo gravado, no lugar da prévia do editor.
+  function livePreview(o, mic) {
+    if (!o.screenStream && !o.camStream) return null;
+    const stage = document.getElementById('preview-stage');
+    if (!stage) return null;
+    const vid = (stream) => {
+      if (!stream) return null;
+      const v = document.createElement('video');
+      v.muted = true; v.autoplay = true; v.playsInline = true;
+      v.srcObject = new MediaStream(stream.getVideoTracks());
+      v.play().catch(() => {});
+      return v;
+    };
+    const scr = vid(o.screenStream);
+    const cam = vid(o.camStream);
+    const react = o.mode === 'react' ? App.react.layout(o.layout) : null;
+    const vertical = react ? react.aspect === '9:16' : App.project.settings.height > App.project.settings.width;
+    const FW = vertical ? 1080 : 1920;
+    const FH = vertical ? 1920 : 1080;
+    const cv = h('canvas', { width: FW / 2, height: FH / 2 });
+    const c2 = cv.getContext('2d');
+    const meter = h('span', { class: 'rec-live-meter' }, h('i'));
+    const label = h('span', { class: 'rec-live-label', text: 'Prévia — ainda não está gravando' });
+    const hide = h('button', { class: 'btn sm', text: 'Esconder prévia' });
+    const box = h('div', { class: 'rec-live' }, cv, h('div', { class: 'rec-live-top' }, label, mic ? meter : null, hide));
+    stage.append(box);
+    let hidden = false;
+    hide.addEventListener('click', () => { hidden = !hidden; box.classList.toggle('hidden', hidden); hide.textContent = hidden ? 'Mostrar prévia' : 'Esconder prévia'; });
+    // medidor do microfone
+    let an = null;
+    let buf = null;
+    if (mic) {
+      try {
+        const actx = new AudioContext();
+        an = actx.createAnalyser();
+        an.fftSize = 512;
+        actx.createMediaStreamSource(mic).connect(an);
+        buf = new Uint8Array(an.fftSize);
+        an.ctxRef = actx;
+      } catch (e) { an = null; }
+    }
+    const W = cv.width;
+    const H = cv.height;
+    // desenha o vídeo v preenchendo o retângulo (cover) ou cabendo nele (contain)
+    const draw = (v, x, y, w, hh, mode, round, border) => {
+      if (!v || !v.videoWidth) { c2.fillStyle = '#1b1f27'; c2.fillRect(x, y, w, hh); return; }
+      const vw = v.videoWidth;
+      const vh = v.videoHeight;
+      c2.save();
+      const path = () => { c2.beginPath(); const r = round ? Math.min(w, hh) * (round >= 1 ? 0.5 : round / 2) : 0; if (c2.roundRect) c2.roundRect(x, y, w, hh, r); else c2.rect(x, y, w, hh); };
+      path();
+      c2.clip();
+      if (mode === 'contain') {
+        const k = Math.min(w / vw, hh / vh);
+        c2.fillStyle = '#000'; c2.fillRect(x, y, w, hh);
+        c2.drawImage(v, x + (w - vw * k) / 2, y + (hh - vh * k) / 2, vw * k, vh * k);
+      } else {
+        const k = Math.max(w / vw, hh / vh);
+        const sw = w / k;
+        const sh = hh / k;
+        c2.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, x, y, w, hh);
+      }
+      c2.restore();
+      if (border) { path(); c2.lineWidth = border * Math.min(w, hh); c2.strokeStyle = '#fff'; c2.stroke(); }
+    };
+    let raf = 0;
+    const frame = () => {
+      raf = requestAnimationFrame(frame);
+      if (hidden) return;
+      c2.fillStyle = '#000';
+      c2.fillRect(0, 0, W, H);
+      if (react) {
+        const parts = react.front === 'cam' ? ['content', 'cam'] : ['cam', 'content'];
+        for (const k of parts) {
+          const r = react[k];
+          const st = k === 'cam' ? react.camStyle || {} : react.contentStyle || {};
+          draw(k === 'cam' ? cam : scr, r.x * W, r.y * H, r.w * W, r.h * H, 'cover', st.radius, st.border);
+        }
+      } else if (scr) {
+        draw(scr, 0, 0, W, H, 'contain');
+        if (cam) { const s = Math.min(W, H) * 0.28; draw(cam, W - s - W * 0.03, H - s - H * 0.05, s, s, 'cover', 1, 0.03); }
+      } else draw(cam, 0, 0, W, H, 'cover');
+      if (an) {
+        an.getByteTimeDomainData(buf);
+        let peak = 0;
+        for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i] - 128) / 128);
+        meter.firstChild.style.width = Math.min(100, peak * 140) + '%';
+        meter.classList.toggle('hot', peak > 0.9);
+      }
+    };
+    frame();
+    const api = {
+      setRecording: (on) => { label.textContent = on ? 'AO VIVO — isto é o que está sendo gravado' : 'Prévia'; box.classList.toggle('on', on); },
+      close: () => {
+        cancelAnimationFrame(raf);
+        box.remove();
+        [scr, cam].forEach((v) => { if (v) v.srcObject = null; });
+        if (an) an.ctxRef.close().catch(() => {});
+        if (pendingLive === api) pendingLive = null;
+      },
+    };
+    pendingLive = api;
+    return api;
+  }
+
+  T.livePreview = livePreview; // usado nos testes
+
   function cleanupRec() {
+    if (pendingLive) { pendingLive.close(); pendingLive = null; }
     if (!rec) return;
     clearInterval(rec.timer);
     rec.bar.remove();
+    if (rec.live) rec.live.close();
     rec.streams.forEach((s) => s.getTracks().forEach((t) => t.stop()));
     try { rec.ac.close(); } catch (e) { /* ignora */ }
     rec = null;
