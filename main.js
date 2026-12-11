@@ -46,6 +46,8 @@ let exportProc = null;
 let captureChoice = null;
 
 const ensure = (d) => { fs.mkdirSync(d, { recursive: true }); return d; };
+// Os dados continuam na pasta antiga (de antes do nome "Editor Felipe"): modelos de legenda, sons, salvamento automático.
+app.setPath('userData', path.join(app.getPath('appData'), 'Editor de Vídeo'));
 const cacheDir = () => ensure(path.join(app.getPath('userData'), 'cache'));
 const tempDir = () => ensure(path.join(app.getPath('temp'), 'editor-video'));
 const whisperDir = () => ensure(path.join(app.getPath('userData'), 'whisper'));
@@ -79,7 +81,7 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 700,
     backgroundColor: '#0f1115',
-    title: 'Editor de Vídeo',
+    title: 'Editor Felipe',
     icon: path.join(__dirname, 'build', 'icon.png'),
     show: false,
     webPreferences: {
@@ -274,7 +276,7 @@ ipcMain.handle('open-project-dialog', async () => {
   const r = await dialog.showOpenDialog(win, {
     title: 'Abrir projeto',
     properties: ['openFile'],
-    filters: [{ name: 'Projeto do Editor de Vídeo', extensions: ['vedproj'] }],
+    filters: [{ name: 'Projeto do Editor Felipe', extensions: ['vedproj'] }],
   });
   return r.canceled ? null : r.filePaths[0];
 });
@@ -283,7 +285,7 @@ ipcMain.handle('save-project-dialog', async (e, defaultName) => {
   const r = await dialog.showSaveDialog(win, {
     title: 'Salvar projeto',
     defaultPath: path.join(app.getPath('documents'), (defaultName || 'Meu projeto') + '.vedproj'),
-    filters: [{ name: 'Projeto do Editor de Vídeo', extensions: ['vedproj'] }],
+    filters: [{ name: 'Projeto do Editor Felipe', extensions: ['vedproj'] }],
   });
   return r.canceled ? null : r.filePath;
 });
@@ -649,7 +651,7 @@ ipcMain.handle('set-capture', (e, choice) => { captureChoice = choice; return tr
 
 const recFiles = new Map();
 ipcMain.handle('rec-open', (e, name) => {
-  const dir = ensure(path.join(app.getPath('videos'), 'Editor de Vídeo - Gravações'));
+  const dir = ensure(path.join(app.getPath('videos'), 'Editor Felipe - Gravações'));
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
   const file = path.join(dir, `${name} ${stamp}.webm`);
   const id = crypto.randomBytes(6).toString('hex');

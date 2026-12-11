@@ -1,4 +1,4 @@
-# Editor de Vídeo
+# Editor Felipe
 
 Editor de vídeo para Windows, feito com Electron + FFmpeg, pensado para produzir vídeos de YouTube do começo ao fim.
 Tudo roda no seu computador (inclusive a transcrição de fala).
@@ -29,8 +29,8 @@ Tudo roda no seu computador (inclusive a transcrição de fala).
 
 ## Usar
 Gere o instalador com `npm run dist` e use:
-- **Instalar:** `distEditor de Vídeo Setup <versão>.exe`
-- **Sem instalar:** `distEditorDeVideo-Portatil-<versão>.exe`
+- **Instalar:** `dist/EditorFelipe-Instalador.exe`
+- **Sem instalar:** `dist/EditorFelipe-Portatil.exe`
 
 Na primeira vez que usar a transcrição, o editor baixa o whisper.cpp e o modelo de voz escolhido
 (Rápido, 60 MB, ou Preciso, 190 MB).

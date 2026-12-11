@@ -65,7 +65,7 @@
   function initTopbar() {
     const bar = $('#topbar');
     bar.innerHTML = `
-      <div class="brand">${I('clapper', 20)}<span>Editor de Vídeo</span></div>
+      <div class="brand">${I('clapper', 20)}<span>Editor Felipe</span></div>
       <div class="tb-group">
         <button class="top-btn" data-act="new" title="Novo projeto (Ctrl+N)">${I('filePlus', 17)}<span>Novo</span></button>
         <button class="top-btn" data-act="open" title="Abrir projeto (Ctrl+O)">${I('folder', 17)}<span>Abrir</span></button>
@@ -95,7 +95,7 @@
       bar.querySelector('.pn-dirty').style.visibility = App.dirty ? 'visible' : 'hidden';
       bar.querySelector('[data-act="undo"]').disabled = !App.canUndo();
       bar.querySelector('[data-act="redo"]').disabled = !App.canRedo();
-      document.title = (App.dirty ? '• ' : '') + App.project.name + ' — Editor de Vídeo';
+      document.title = (App.dirty ? '• ' : '') + App.project.name + ' — Editor Felipe';
     };
     App.on('dirty', upd);
     App.on('history', upd);

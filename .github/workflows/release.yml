@@ -29,13 +29,13 @@ jobs:
         with:
           name: Editor de Vídeo ${{ github.ref_name }}
           files: |
-            dist/EditorDeVideo-Instalador.exe
-            dist/EditorDeVideo-Portatil.exe
+            dist/EditorFelipe-Instalador.exe
+            dist/EditorFelipe-Portatil.exe
       - name: Guardar arquivos (execução manual)
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         uses: actions/upload-artifact@v4
         with:
           name: instalador
           path: |
-            dist/EditorDeVideo-Instalador.exe
-            dist/EditorDeVideo-Portatil.exe
+            dist/EditorFelipe-Instalador.exe
+            dist/EditorFelipe-Portatil.exe

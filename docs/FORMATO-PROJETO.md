@@ -8,7 +8,7 @@ e o editor exporta o vídeo exatamente como a prévia mostra.
 
 ```
 npm start -- --render projeto.vedproj --out video.mp4 [opções]
-"Editor de Vídeo.exe" --render projeto.vedproj --out video.mp4 [opções]
+"Editor Felipe.exe" --render projeto.vedproj --out video.mp4 [opções]
 ```
 
 | Opção | O que faz |

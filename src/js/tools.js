@@ -795,7 +795,7 @@
     const ok = await UI.modal({
       title: 'Gravar',
       body: h('div', { class: 'form-col' }, modeRow, srcField, camField, h('div', { class: 'field' }, h('label', { text: 'Microfone' }), micSel), sysField, playField, reactField,
-        h('p', { class: 'hint', text: 'As gravações ficam em Vídeos › "Editor de Vídeo - Gravações" e entram sozinhas na linha do tempo, no cursor.' })),
+        h('p', { class: 'hint', text: 'As gravações ficam em Vídeos › "Editor Felipe - Gravações" e entram sozinhas na linha do tempo, no cursor.' })),
       width: 720,
       buttons: [{ label: 'Cancelar', value: false }, { label: 'Começar a gravar', value: true, primary: true }],
     });

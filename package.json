@@ -1,7 +1,7 @@
 {
   "name": "editor-video",
-  "productName": "Editor de Vídeo",
-  "version": "1.2.0",
+  "productName": "Editor Felipe",
+  "version": "1.2.1",
   "description": "Editor de vídeo para desktop, completo e fácil de usar",
   "main": "main.js",
   "author": "Felipe",
@@ -12,7 +12,7 @@
   },
   "build": {
     "appId": "com.felipe.editorvideo",
-    "productName": "Editor de Vídeo",
+    "productName": "Editor Felipe",
     "files": [
       "main.js",
       "preload.js",
@@ -34,11 +34,11 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "shortcutName": "Editor de Vídeo",
-      "artifactName": "EditorDeVideo-Instalador.exe"
+      "shortcutName": "Editor Felipe",
+      "artifactName": "EditorFelipe-Instalador.exe"
     },
     "portable": {
-      "artifactName": "EditorDeVideo-Portatil.exe"
+      "artifactName": "EditorFelipe-Portatil.exe"
     }
   },
   "dependencies": {
