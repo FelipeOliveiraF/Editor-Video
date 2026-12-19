@@ -138,24 +138,33 @@
   }
 
   // ---------- Renderização ----------
+  // [id, ícone, nome curto na barra lateral, título do painel]
+  const TABS = [
+    ['media', 'film', 'Mídia', 'Mídia do projeto'],
+    ['templates', 'layout', 'Modelos', 'React e modelos'],
+    ['text', 'type', 'Texto', 'Textos e títulos'],
+    ['effects', 'wand', 'Efeitos', 'Efeitos e transições'],
+    ['sounds', 'note', 'Sons', 'Músicas e efeitos sonoros'],
+    ['speech', 'captions', 'Falas', 'Falas e legendas'],
+    ['elements', 'palette', 'Cores', 'Fundos de cor'],
+  ];
   M.init = () => {
     root = document.getElementById('left-panel');
     const I = UI.icon;
-    root.innerHTML = `
-      <div class="panel-tabs">
-        <button data-tab="media">${I('film', 16)}<span>Mídia</span></button>
-        <button data-tab="text">${I('type', 16)}<span>Texto</span></button>
-        <button data-tab="templates">${I('layout', 16)}<span>Modelos</span></button>
-        <button data-tab="effects">${I('wand', 16)}<span>Efeitos</span></button>
-        <button data-tab="sounds">${I('note', 16)}<span>Sons</span></button>
-        <button data-tab="speech">${I('captions', 16)}<span>Falas</span></button>
-        <button data-tab="elements">${I('palette', 16)}<span>Cores</span></button>
-      </div>
-      <div class="panel-body"></div>`;
-    root.querySelector('.panel-tabs').addEventListener('click', (e) => {
+    const rail = document.getElementById('rail');
+    rail.innerHTML = TABS.map(([id, ic, name]) => `<button data-tab="${id}" title="${name}">${I(ic, 20)}<span>${name}</span></button>`).join('');
+    rail.addEventListener('click', (e) => {
       const b = e.target.closest('[data-tab]');
-      if (b) M.setTab(b.dataset.tab);
+      if (!b) return;
+      // clicar na aba aberta recolhe o painel; clicar de novo abre
+      if (b.dataset.tab === tab && !document.body.classList.contains('left-collapsed')) M.collapse(true);
+      else { M.collapse(false); M.setTab(b.dataset.tab); }
     });
+    root.innerHTML = `
+      <div class="lp-head"><h2 class="lp-title"></h2><button class="icon-btn sm lp-close" title="Recolher painel">${I('chevronLeft', 16)}</button></div>
+      <div class="panel-body"></div>`;
+    root.querySelector('.lp-close').addEventListener('click', () => M.collapse(true));
+    M.collapse(localStorage.getItem('left-collapsed') === '1');
     App.on('media', () => { if (tab === 'media') render(); });
     App.on('project', () => render());
     App.on('select', () => { if (tab === 'effects') render(); });
@@ -164,9 +173,16 @@
     M.setTab('media');
   };
 
+  M.collapse = (on) => {
+    document.body.classList.toggle('left-collapsed', on);
+    localStorage.setItem('left-collapsed', on ? '1' : '0');
+    if (App.preview && App.preview.fit) requestAnimationFrame(() => App.preview.fit());
+  };
   M.setTab = (t) => {
     tab = t;
-    root.querySelectorAll('.panel-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
+    document.querySelectorAll('#rail button').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
+    const def = TABS.find((x) => x[0] === t);
+    root.querySelector('.lp-title').textContent = def ? def[3] : '';
     render();
   };
 

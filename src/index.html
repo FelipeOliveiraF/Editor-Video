@@ -9,15 +9,19 @@
 <body>
   <header id="topbar"></header>
   <main id="workspace">
+    <nav id="rail"></nav>
     <aside id="left-panel" class="panel"></aside>
+    <div class="vsplit" data-side="left" title="Arraste para mudar a largura"></div>
     <section id="preview-panel" class="panel">
       <div id="preview-stage"><canvas id="preview-canvas"></canvas></div>
       <div id="transport"></div>
     </section>
+    <div class="vsplit" data-side="right" title="Arraste para mudar a largura"></div>
     <aside id="inspector" class="panel"></aside>
   </main>
   <div id="resizer" title="Arraste para mudar a altura da linha do tempo"></div>
   <section id="timeline"></section>
+  <div id="home"></div>
   <div id="drop-overlay"><div><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg><b>Solte para importar</b><small>Solte sobre a linha do tempo para já colocar no vídeo</small></div></div>
 
   <script src="js/geometry.js"></script>

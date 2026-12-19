@@ -22,6 +22,7 @@
     if (!(await confirmDiscard())) return;
     App.newProject();
     window.api.autosaveClear();
+    App.home.hide();
   }
 
   async function openProject() {
@@ -33,6 +34,8 @@
       App.loadProject(obj, p);
       App.processAllMedia();
       window.api.autosaveClear();
+      addRecent(p);
+      App.home.hide();
       UI.toast('Projeto aberto');
     } catch (e) {
       UI.toast('Não foi possível abrir: ' + e.message, 'error', 5000);
@@ -50,6 +53,7 @@
     try {
       await window.api.writeFile(p, App.serialize());
       App.filePath = p;
+      addRecent(p);
       App.setDirty(false);
       window.api.autosaveClear();
       App.emit('dirty');
@@ -66,30 +70,83 @@
     const bar = $('#topbar');
     bar.innerHTML = `
       <button class="brand" data-act="about" title="Sobre o Editor Felipe"><span class="brand-mark"></span><span>Editor Felipe</span></button>
-      <div class="tb-group">
-        <button class="top-btn" data-act="new" title="Novo projeto (Ctrl+N)">${I('filePlus', 17)}<span>Novo</span></button>
-        <button class="top-btn" data-act="open" title="Abrir projeto (Ctrl+O)">${I('folder', 17)}<span>Abrir</span></button>
-        <button class="top-btn" data-act="save" title="Salvar projeto (Ctrl+S)">${I('save', 17)}<span>Salvar</span></button>
-      </div>
-      <div class="tb-group">
-        <button class="icon-btn" data-act="undo" title="Desfazer (Ctrl+Z)">${I('undo', 18)}</button>
-        <button class="icon-btn" data-act="redo" title="Refazer (Ctrl+Y)">${I('redo', 18)}</button>
-      </div>
-      <div class="project-name"><span class="pn-text"></span><span class="pn-dirty" title="Alterações não salvas">●</span></div>
+      <nav class="tb-menus">
+        <button class="menu-btn" data-act="menu-file">Arquivo</button>
+        <button class="menu-btn" data-act="menu-create">Criar</button>
+        <button class="menu-btn" data-act="menu-view">Exibir</button>
+        <button class="menu-btn" data-act="help">Ajuda</button>
+      </nav>
       <div class="tb-spacer"></div>
-      <div class="tb-group">
-        <button class="top-btn" data-act="record" title="Gravar tela, webcam ou narração">${I('record', 17)}<span class="rec-label">Gravar</span></button>
-        <button class="top-btn" data-act="thumb" title="Criar a thumbnail do vídeo (1280×720)">${I('image', 17)}<span>Thumbnail</span></button>
-        <button class="top-btn" data-act="short" title="Criar um Short vertical a partir do trecho marcado (I/O)">${I('smartphone', 17)}<span>Short</span></button>
-        <button class="top-btn" data-act="queue" title="Fila de exportação">${I('list', 17)}<span>Fila</span><span class="q-badge"></span></button>
+      <div class="tb-center">
+        <button class="icon-btn" data-act="undo" title="Desfazer (Ctrl+Z)">${I('undo', 17)}</button>
+        <div class="project-name" title="Clique para renomear o projeto"><span class="pn-text"></span><span class="pn-dirty" title="Alterações não salvas">●</span></div>
+        <button class="icon-btn" data-act="redo" title="Refazer (Ctrl+Y)">${I('redo', 17)}</button>
       </div>
-      <button class="top-btn upd-pill" data-act="about" title="Tem versão nova do editor">${I('download', 15)}<span>Atualizar</span></button>
-      <button class="top-btn" data-act="help" title="Como usar">${I('help', 17)}<span>Ajuda</span></button>
-      <button class="btn btn-primary btn-export" data-act="export" title="Exportar vídeo (Ctrl+E)">${I('download', 17)}<span>Exportar</span></button>`;
+      <div class="tb-spacer"></div>
+      <div class="tb-right">
+        <button class="top-btn upd-pill" data-act="about" title="Tem versão nova do editor">${I('download', 15)}<span>Atualizar</span></button>
+        <button class="icon-btn q-btn" data-act="queue" title="Fila de exportação">${I('list', 18)}<span class="q-badge"></span></button>
+        <button class="icon-btn" data-act="toggle-right" title="Mostrar ou esconder o painel de ajustes">${I('sliders', 18)}</button>
+        <button class="btn btn-rec" data-act="record" title="Gravar tela, webcam, React ou narração"><span class="rec-dot-ic"></span><span class="rec-label">Gravar</span></button>
+        <button class="btn btn-primary btn-export" data-act="export" title="Exportar vídeo (Ctrl+E)">${I('download', 16)}<span>Exportar</span></button>
+      </div>`;
+    const menuAt = (btn, items) => { const r = btn.getBoundingClientRect(); UI.contextMenu(r.left, r.bottom + 4, items); };
+    const menus = {
+      'menu-file': () => [
+        { label: 'Início', icon: 'star', action: () => App.home.show() },
+        '-',
+        { label: 'Novo projeto', icon: 'plus', shortcut: 'Ctrl+N', action: newProject },
+        { label: 'Abrir projeto…', icon: 'folder', shortcut: 'Ctrl+O', action: openProject },
+        ...recentItems(),
+        '-',
+        { label: 'Salvar', icon: 'save', shortcut: 'Ctrl+S', action: () => saveProject() },
+        { label: 'Salvar como…', icon: 'save', action: () => saveProject(true) },
+        '-',
+        { label: 'Exportar vídeo…', icon: 'download', shortcut: 'Ctrl+E', action: App.openExport },
+        { label: 'Fila de exportação', icon: 'list', action: App.exporter.showQueue },
+      ],
+      'menu-create': () => [
+        { label: 'Gravar React', icon: 'record', action: () => App.tools.recordDialog('react') },
+        { label: 'Montar React com vídeos prontos', icon: 'film', action: () => App.react.dialog() },
+        { label: 'Gravar tela, webcam ou narração', icon: 'mic', action: () => App.tools.recordDialog() },
+        '-',
+        { label: 'Legendas automáticas', icon: 'captions', action: () => App.tools.captionsDialog() },
+        { label: 'Cortar silêncios', icon: 'wand', action: () => App.tools.silenceDialog() },
+        '-',
+        { label: 'Thumbnail', icon: 'image', action: App.tools.thumbnail },
+        { label: 'Short a partir do trecho marcado', icon: 'smartphone', action: App.tools.makeShort },
+        { label: 'Capítulos para a descrição', icon: 'flag', action: App.tools.copyChapters },
+      ],
+      'menu-view': () => [
+        { label: (document.body.classList.contains('left-collapsed') ? 'Mostrar' : 'Esconder') + ' o painel da esquerda', icon: 'layout', action: () => App.library.collapse(!document.body.classList.contains('left-collapsed')) },
+        { label: (document.body.classList.contains('right-collapsed') ? 'Mostrar' : 'Esconder') + ' o painel de ajustes', icon: 'sliders', action: () => setRight(!document.body.classList.contains('right-collapsed')) },
+        { label: 'Tela cheia da prévia', icon: 'maximize', action: () => document.querySelector('#transport [data-act="full"]').click() },
+        '-',
+        { label: 'Voltar ao tamanho padrão dos painéis', icon: 'reset', action: resetLayout },
+      ],
+    };
     bar.addEventListener('click', (e) => {
       const b = e.target.closest('[data-act]');
       if (!b) return;
-      ({ new: newProject, open: openProject, save: () => saveProject(), undo: App.undo, redo: App.redo, export: App.openExport, help: showHelp, about: showAbout, record: App.tools.recordDialog, thumb: App.tools.thumbnail, short: App.tools.makeShort, queue: App.exporter.showQueue })[b.dataset.act]();
+      if (menus[b.dataset.act]) return menuAt(b, menus[b.dataset.act]());
+      ({ new: newProject, open: openProject, save: () => saveProject(), undo: App.undo, redo: App.redo, export: App.openExport, help: showHelp, about: showAbout, record: App.tools.recordDialog, queue: App.exporter.showQueue, 'toggle-right': () => setRight(!document.body.classList.contains('right-collapsed')) })[b.dataset.act]();
+    });
+    // renomear o projeto clicando no nome
+    const pn = bar.querySelector('.project-name');
+    pn.addEventListener('click', () => {
+      if (pn.querySelector('input')) return;
+      const txt = pn.querySelector('.pn-text');
+      const inp = UI.h('input', { class: 'pn-input', value: App.project.name, maxlength: '80' });
+      txt.style.display = 'none';
+      pn.prepend(inp);
+      inp.focus(); inp.select();
+      const done = (ok) => {
+        const v = inp.value.trim();
+        inp.remove(); txt.style.display = '';
+        if (ok && v && v !== App.project.name) { App.checkpoint(); App.project.name = v; App.setDirty(true); App.emit('dirty'); }
+      };
+      inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+      inp.addEventListener('blur', () => done(true));
     });
     const upd = () => {
       bar.querySelector('.pn-text').textContent = App.project.name;
@@ -110,6 +167,155 @@
       const on = App.tools.isRecording();
       b.classList.toggle('recording', on);
       b.querySelector('.rec-label').textContent = on ? 'Parar' : 'Gravar';
+    });
+  }
+
+  // ---------- Projetos recentes ----------
+  const recents = () => { try { return JSON.parse(localStorage.getItem('recent-projects') || '[]'); } catch (e) { return []; } };
+  function addRecent(path) {
+    if (!path) return;
+    const list = recents().filter((r) => r.path !== path);
+    list.unshift({ path, name: App.project.name, t: Date.now() });
+    localStorage.setItem('recent-projects', JSON.stringify(list.slice(0, 12)));
+  }
+  App.recents = recents;
+  function recentItems() {
+    const list = recents().slice(0, 5);
+    if (!list.length) return [];
+    return ['-', ...list.map((r) => ({ label: r.name, icon: 'film', action: () => openPath(r.path) }))];
+  }
+  async function openPath(p) {
+    if (!(await confirmDiscard())) return false;
+    try {
+      const obj = JSON.parse(await window.api.readFile(p));
+      App.loadProject(obj, p);
+      App.processAllMedia();
+      window.api.autosaveClear();
+      addRecent(p);
+      App.home.hide();
+      UI.toast('Projeto aberto');
+      return true;
+    } catch (e) {
+      UI.toast('Não foi possível abrir este projeto. O arquivo foi movido ou apagado?', 'error', 5000);
+      localStorage.setItem('recent-projects', JSON.stringify(recents().filter((r) => r.path !== p)));
+      return false;
+    }
+  }
+  App.openPath = openPath;
+
+  // ---------- Tela inicial ----------
+  function ago(t) {
+    const m = Math.round((Date.now() - t) / 60000);
+    if (m < 1) return 'agora';
+    if (m < 60) return 'há ' + m + ' min';
+    const h = Math.round(m / 60);
+    if (h < 24) return 'há ' + h + ' h';
+    const d = Math.round(h / 24);
+    if (d === 1) return 'ontem';
+    if (d < 30) return 'há ' + d + ' dias';
+    return new Date(t).toLocaleDateString('pt-BR');
+  }
+  const home = {
+    show() {
+      const el = $('#home');
+      const list = recents();
+      el.innerHTML = `
+        <div class="home-wrap">
+          <div class="home-top">
+            <div class="home-brand"><span class="brand-mark big"></span><div>Editor Felipe<small class="home-ver"></small></div></div>
+            ${App.project && (App.project.clips || []).length ? `<button class="btn" data-h="back">${I('chevronLeft', 15)}<span>Voltar ao projeto aberto</span></button>` : ''}
+          </div>
+          <h2 class="home-h">Começar</h2>
+          <div class="home-start">
+            <button class="hs-card main" data-h="new"><div class="hs-ill">${I('plus', 30)}</div><div><b>Novo projeto</b><span>Comece do zero e arraste seus vídeos para dentro.</span></div></button>
+            <button class="hs-card" data-h="rec-react"><div class="hs-ill">${I('record', 26)}</div><div><b>Gravar React</b><span>Tela e webcam juntas, já no layout.</span></div></button>
+            <button class="hs-card" data-h="build-react"><div class="hs-ill">${I('film', 26)}</div><div><b>Montar React</b><span>Junte um vídeo e uma gravação sua que já existem.</span></div></button>
+            <button class="hs-card" data-h="open"><div class="hs-ill">${I('folder', 26)}</div><div><b>Abrir projeto</b><span>Um arquivo .vedproj salvo antes.</span></div></button>
+          </div>
+          <div class="home-cols">
+            <section>
+              <h2 class="home-h">Projetos recentes</h2>
+              ${list.length ? '<div class="recent-list"></div>' : '<p class="recent-empty">Nenhum projeto salvo ainda. Quando você salvar um projeto, ele aparece aqui para abrir com um clique.</p>'}
+            </section>
+            <aside class="home-side">
+              <h2 class="home-h">Atalhos que poupam tempo</h2>
+              <div class="tip"><b>Cortar no ponto</b>Pare a agulha onde quer cortar e aperte <kbd>S</kbd>.</div>
+              <div class="tip"><b>Tirar os silêncios</b>Em Criar › Cortar silêncios, as pausas somem sozinhas.</div>
+              <div class="tip"><b>Mudar o React na hora</b>Na prévia, arraste a câmera e puxe um canto para aumentar.</div>
+            </aside>
+          </div>
+          <div class="home-foot"><span class="home-ver2"></span><button data-h="about">Sobre e atualizações</button><button data-h="help">Como usar</button></div>
+        </div>`;
+      const rl = el.querySelector('.recent-list');
+      if (rl) for (const r of list) {
+        const row = UI.h('button', { class: 'recent-row', title: r.path });
+        row.innerHTML = `${I('film', 18)}<div style="min-width:0"><div class="rr-name"></div><div class="rr-path"></div></div><span class="rr-when">${ago(r.t)}</span>`;
+        row.querySelector('.rr-name').textContent = r.name;
+        row.querySelector('.rr-path').textContent = r.path;
+        row.addEventListener('click', () => openPath(r.path));
+        rl.append(row);
+      }
+      window.api.appInfo().then((i) => { el.querySelector('.home-ver').textContent = 'Versão ' + i.version; }).catch(() => {});
+      el.onclick = async (e) => {
+        const b = e.target.closest('[data-h]');
+        if (!b) return;
+        const a = b.dataset.h;
+        if (a === 'back') return home.hide();
+        if (a === 'new') { if (await confirmDiscard()) { App.newProject(); window.api.autosaveClear(); home.hide(); } return; }
+        if (a === 'open') return openProject();
+        if (a === 'rec-react') { home.hide(); return App.tools.recordDialog('react'); }
+        if (a === 'build-react') { home.hide(); return App.react.dialog(); }
+        if (a === 'about') return showAbout();
+        if (a === 'help') return showHelp();
+      };
+      document.body.classList.add('show-home');
+    },
+    hide() { document.body.classList.remove('show-home'); },
+    visible: () => document.body.classList.contains('show-home'),
+  };
+  App.home = home;
+
+  // ---------- Painéis: larguras e recolher ----------
+  function setRight(on) {
+    document.body.classList.toggle('right-collapsed', on);
+    localStorage.setItem('right-collapsed', on ? '1' : '0');
+    requestAnimationFrame(() => App.preview.fit());
+  }
+  App.setRightCollapsed = setRight;
+  function resetLayout() {
+    for (const k of ['lp-w', 'ins-w', 'tl-h']) { localStorage.removeItem(k === 'tl-h' ? 'tl-height' : k); document.documentElement.style.removeProperty('--' + k); }
+    App.library.collapse(false);
+    setRight(false);
+  }
+  function initSplits() {
+    const root = document.documentElement;
+    for (const k of ['lp-w', 'ins-w']) { const v = +localStorage.getItem(k); if (v) root.style.setProperty('--' + k, v + 'px'); }
+    if (localStorage.getItem('right-collapsed') === '1') document.body.classList.add('right-collapsed');
+    document.querySelectorAll('.vsplit').forEach((sp) => {
+      const left = sp.dataset.side === 'left';
+      const panel = left ? $('#left-panel') : $('#inspector');
+      const key = left ? 'lp-w' : 'ins-w';
+      sp.addEventListener('dblclick', () => { root.style.removeProperty('--' + key); localStorage.removeItem(key); App.preview.fit(); });
+      sp.addEventListener('pointerdown', (e) => {
+        sp.setPointerCapture(e.pointerId);
+        sp.classList.add('dragging');
+        const x0 = e.clientX;
+        const w0 = panel.getBoundingClientRect().width;
+        const move = (ev) => {
+          const d = left ? ev.clientX - x0 : x0 - ev.clientX;
+          const w = Math.max(240, Math.min(560, w0 + d));
+          root.style.setProperty('--' + key, w + 'px');
+          App.preview.fit();
+        };
+        const up = () => {
+          sp.classList.remove('dragging');
+          sp.removeEventListener('pointermove', move);
+          sp.removeEventListener('pointerup', up);
+          localStorage.setItem(key, Math.round(panel.getBoundingClientRect().width));
+        };
+        sp.addEventListener('pointermove', move);
+        sp.addEventListener('pointerup', up);
+      });
     });
   }
 
@@ -168,6 +374,7 @@
   function initKeys() {
     document.addEventListener('keydown', (e) => {
       if (document.querySelector('.modal-overlay')) return;
+      if (home.visible()) { if (e.key === 'Escape' && (App.project.clips || []).length) home.hide(); if (!((e.ctrlKey || e.metaKey) && 'no'.includes(e.key.toLowerCase()))) return; }
       const tag = e.target.tagName;
       const typing = (tag === 'INPUT' && !['range', 'checkbox', 'color'].includes(e.target.type)) || tag === 'TEXTAREA' || tag === 'SELECT' || e.target.isContentEditable;
       const ctrl = e.ctrlKey || e.metaKey;
@@ -414,6 +621,7 @@
     initKeys();
     initDrop();
     initResizer();
+    initSplits();
     initAutosave();
     App.emit('project');
     App.emit('change', { structural: true });
@@ -424,7 +632,10 @@
     setTimeout(() => window.api.gpuEncoders().catch(() => {}), 4000);
     // procura versão nova em segundo plano (mostra "Atualizar" na barra de cima)
     setTimeout(() => checkUpdate().catch(() => {}), 6000);
+    // ao trazer vídeos para dentro (arrastar, gravar, montar React), a tela inicial sai da frente
+    App.on('media', () => { if ((App.project.media || []).length) home.hide(); });
     const recovered = await offerRecovery();
+    if (!recovered) home.show();
     if (!recovered && !localStorage.getItem('seen-help')) {
       localStorage.setItem('seen-help', '1');
       showHelp();
