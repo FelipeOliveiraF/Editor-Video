@@ -332,9 +332,34 @@
     return G.kf(c, prop, local, c.transform[prop]);
   }
 
+  // Canto (alça) do clipe selecionado sob o ponteiro: [sx, sy] ou null.
+  function cornerAt(p) {
+    const c = App.selected();
+    if (!c || c.kind === 'text' || c.kind === 'audio' || c.kind === 'color') return null;
+    const b = boxes.find((x) => x.clip.id === c.id);
+    if (!b) return null;
+    const dx = p.x - b.cx;
+    const dy = p.y - b.cy;
+    const co = Math.cos(-b.rot);
+    const si = Math.sin(-b.rot);
+    const x = dx * co - dy * si;
+    const y = dx * si + dy * co;
+    const tol = Math.max(10, W / 90);
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) if (Math.abs(x - (sx * b.w) / 2) <= tol && Math.abs(y - (sy * b.h) / 2) <= tol) return { b, sx, sy };
+    return null;
+  }
+
   function onDown(e) {
     if (e.button !== 0) return;
     const p = toCanvas(e);
+    // Redimensionar pelo canto
+    const corner = cornerAt(p);
+    if (corner) {
+      const c = corner.b.clip;
+      drag = { id: c.id, p0: p, moved: false, resize: corner, orig: { scale: propNow(c, 'scale'), x: propNow(c, 'x'), y: propNow(c, 'y') }, key: 'presize' + Date.now() };
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    }
     let found = null;
     for (let i = boxes.length - 1; i >= 0; i--) if (boxes[i].clip.kind !== 'color' && hit(boxes[i], p)) { found = boxes[i]; break; }
     if (!found) { App.select(null); return; }
@@ -348,12 +373,35 @@
   function onMove(e) {
     if (!drag) {
       const p = toCanvas(e);
-      canvas.style.cursor = boxes.some((b) => b.clip.kind !== 'color' && hit(b, p)) ? 'move' : 'default';
+      const corner = cornerAt(p);
+      canvas.style.cursor = corner ? (corner.sx === corner.sy ? 'nwse-resize' : 'nesw-resize') : boxes.some((b) => b.clip.kind !== 'color' && hit(b, p)) ? 'move' : 'default';
       return;
     }
     const c = App.clip(drag.id);
     if (!c) return;
     const p = toCanvas(e);
+    if (drag.resize) {
+      if (!drag.moved && Math.hypot(p.x - drag.p0.x, p.y - drag.p0.y) < 3) return;
+      if (!drag.moved) { App.checkpoint(drag.key); drag.moved = true; }
+      const { b, sx, sy } = drag.resize;
+      const co = Math.cos(b.rot);
+      const si = Math.sin(b.rot);
+      const rot = (x, y) => ({ x: x * co - y * si, y: x * si + y * co });
+      // canto oposto fica parado
+      const off = rot((-sx * b.w) / 2, (-sy * b.h) / 2);
+      const ax = b.cx + off.x;
+      const ay = b.cy + off.y;
+      const v = { x: p.x - ax, y: p.y - ay };
+      const lx = v.x * co + v.y * si;
+      const ly = -v.x * si + v.y * co;
+      const f = G.clamp(Math.max((lx * sx) / b.w, (ly * sy) / b.h), 0.05, 20);
+      const half = rot((sx * b.w * f) / 2, (sy * b.h * f) / 2);
+      App.setAnimProp(c, 'scale', G.clamp(drag.orig.scale * f, 0.02, 10));
+      App.setAnimProp(c, 'x', (ax + half.x) / W - 0.5);
+      App.setAnimProp(c, 'y', (ay + half.y) / H - 0.5);
+      App.emit('change', { from: 'preview', light: true });
+      return;
+    }
     let dx = (p.x - drag.p0.x) / W;
     let dy = (p.y - drag.p0.y) / H;
     if (!drag.moved && Math.hypot(p.x - drag.p0.x, p.y - drag.p0.y) < 3) return;

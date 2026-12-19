@@ -45,7 +45,11 @@
     },
   ];
   const ASPECTS = { '16:9': { width: 1920, height: 1080 }, '9:16': { width: 1080, height: 1920 } };
-  R.layout = (id) => R.LAYOUTS.find((l) => l.id === id) || R.LAYOUTS[0];
+  // Layouts do usuário (salvos neste computador)
+  R.custom = () => { try { return JSON.parse(localStorage.getItem('react-custom') || '[]'); } catch (e) { return []; } };
+  const saveCustom = (list) => localStorage.setItem('react-custom', JSON.stringify(list));
+  R.all = () => [...R.custom(), ...R.LAYOUTS];
+  R.layout = (id) => R.all().find((l) => l.id === id) || R.LAYOUTS[0];
 
   // Desenho do layout (para os cartões).
   R.diagram = (l, size = 92) => {
@@ -165,10 +169,20 @@
   // ---------- Janela "Montar React" ----------
   function layoutPicker(current, onPick) {
     const grid = h('div', { class: 'react-grid' });
-    for (const l of R.LAYOUTS) {
-      const b = h('button', { class: 'react-card' + (l.id === current ? ' active' : ''), html: `${R.diagram(l)}<b></b><small></small>` });
+    for (const l of R.all()) {
+      const b = h('button', { class: 'react-card' + (l.id === current ? ' active' : '') + (l.custom ? ' custom' : ''), html: `${R.diagram(l)}<b></b><small></small>` });
       b.querySelector('b').textContent = l.name;
       b.querySelector('small').textContent = l.desc;
+      if (l.custom) {
+        const del = h('span', { class: 'react-del', title: 'Apagar este layout', html: UI.icon('trash', 13) });
+        del.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          if (!(await UI.confirm('Apagar layout?', `O layout "${l.name}" vai ser apagado. Os vídeos que já usam ele não mudam.`, 'Apagar', true))) return;
+          saveCustom(R.custom().filter((x) => x.id !== l.id));
+          b.remove();
+        });
+        b.append(del);
+      }
       b.addEventListener('click', () => { grid.querySelectorAll('.react-card').forEach((x) => x.classList.toggle('active', x === b)); onPick(l.id); });
       grid.append(b);
     }
@@ -224,6 +238,59 @@
     }
   };
 
+  // Layout atual de um par (lido da posição e do tamanho dos clipes na tela).
+  R.current = (pair) => {
+    const W = App.project.settings.width;
+    const H = App.project.settings.height;
+    const rectOf = (c) => {
+      const m = App.media(c.mediaId);
+      const local = G.clamp(App.time - c.start, 0, c.duration);
+      const L = G.layout(c, m, W, H, local);
+      const r = (v) => G.num(v);
+      return { x: r((L.cx - L.w / 2) / W), y: r((L.cy - L.h / 2) / H), w: r(L.w / W), h: r(L.h / H) };
+    };
+    const style = (c) => ({ radius: c.transform.radius || 0, border: c.transform.border || 0, borderColor: c.transform.borderColor || '#ffffff' });
+    const ti = (c) => App.project.tracks.findIndex((t) => t.id === c.trackId);
+    return {
+      aspect: App.project.settings.height > App.project.settings.width ? '9:16' : '16:9',
+      cam: rectOf(pair.cam), content: rectOf(pair.content),
+      front: ti(pair.cam) < ti(pair.content) ? 'cam' : 'content',
+      camStyle: style(pair.cam), contentStyle: style(pair.content),
+    };
+  };
+
+  // Salva o jeito atual (depois de arrastar e redimensionar) como "meu layout".
+  R.saveCurrent = async () => {
+    const pair = R.pairs()[0];
+    if (!pair) return UI.toast('Monte ou grave um React primeiro.', 'warn');
+    const n = R.custom().length + 1;
+    const input = h('input', { class: 'num wide', value: 'Meu layout ' + n, maxlength: '40' });
+    const ok = await UI.modal({
+      title: 'Salvar meu layout',
+      body: h('div', { class: 'form-col' }, h('div', { class: 'field' }, h('label', { text: 'Nome do layout' }), h('span', { class: 'num-wrap', style: 'width:100%' }, input)),
+        h('p', { class: 'hint', text: 'Fica salvo neste computador. Aparece na lista de layouts e na hora de gravar um React.' })),
+      onMount: () => { input.focus(); input.select(); },
+      buttons: [{ label: 'Cancelar', value: false }, { label: 'Salvar', value: true, primary: true }],
+    });
+    if (!ok) return;
+    const l = Object.assign(R.current(pair), { id: 'u' + Date.now().toString(36), name: input.value.trim() || 'Meu layout ' + n, desc: 'Seu layout', custom: true });
+    saveCustom([l, ...R.custom()]);
+    pair.cam.react.layout = l.id;
+    pair.content.react.layout = l.id;
+    localStorage.setItem('react-layout', l.id);
+    App.library.render();
+    UI.toast('Layout salvo: ' + l.name);
+  };
+
+  // Quem fica por cima: a câmera ou o vídeo.
+  R.bringFront = (who) => {
+    const pairs = R.pairs();
+    if (!pairs.length) return;
+    App.checkpoint();
+    for (const p of pairs) order(p, { front: who });
+    App.emit('change', { structural: true });
+  };
+
   // Painel de modelos: seção React.
   R.renderPanel = (body) => {
     const pairs = R.pairs();
@@ -234,7 +301,26 @@
     const grid = layoutPicker(pairs.length ? cur : null, (id) => {
       if (R.pairs().length) { R.apply(id); UI.toast('Layout trocado: ' + R.layout(id).name); } else { localStorage.setItem('react-layout', id); R.dialog(); }
     });
-    sec.append(grid);
+    if (pairs.length) {
+      const p = pairs[0];
+      const ti = (c) => App.project.tracks.findIndex((t) => t.id === c.trackId);
+      const camFront = ti(p.cam) < ti(p.content);
+      const seg = h('div', { class: 'seg react-seg' });
+      for (const [who, label] of [['cam', 'Câmera na frente'], ['content', 'Vídeo na frente']]) {
+        const bt = h('button', { class: (who === 'cam') === camFront ? 'active' : '', text: label });
+        bt.addEventListener('click', () => R.bringFront(who));
+        seg.append(bt);
+      }
+      sec.append(h('div', { class: 'react-edit' },
+        h('div', { class: 'panel-sub', text: 'Ajustar do seu jeito' }),
+        h('p', { class: 'panel-hint', text: 'Na prévia, clique na câmera ou no vídeo: arraste para mover e puxe um canto para aumentar ou diminuir. A rodinha do mouse também muda o tamanho.' }),
+        h('div', { class: 'react-actions' },
+          h('button', { class: 'btn sm', html: UI.icon('webcam', 14) + '<span>Selecionar câmera</span>', onclick: () => App.select(p.cam.id) }),
+          h('button', { class: 'btn sm', html: UI.icon('film', 14) + '<span>Selecionar vídeo</span>', onclick: () => App.select(p.content.id) })),
+        seg,
+        h('button', { class: 'btn sm react-save', html: UI.icon('save', 14) + '<span>Salvar como meu layout</span>', onclick: () => R.saveCurrent() })));
+    }
+    sec.append(h('div', { class: 'panel-sub', text: pairs.length ? 'Layouts prontos e os seus' : 'Layouts' }), grid);
     sec.append(h('div', { class: 'react-actions' },
       h('button', { class: 'btn btn-primary sm', html: UI.icon('record', 14) + '<span>Gravar React</span>', onclick: () => App.tools.recordDialog('react') }),
       h('button', { class: 'btn sm', html: UI.icon('film', 14) + '<span>Montar com vídeos prontos</span>', onclick: () => R.dialog() })));

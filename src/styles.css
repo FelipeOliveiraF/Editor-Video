@@ -533,3 +533,16 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .rec-live.hidden { background: transparent; pointer-events: none; }
 .rec-live.hidden canvas { display: none; }
 .rec-live.hidden .rec-live-top { pointer-events: auto; }
+
+.react-card { position: relative; }
+.react-card.custom { border-color: #7c5cff66; }
+.react-del { position: absolute; top: 6px; right: 6px; display: none; padding: 4px; border-radius: 6px; background: #000a; color: #fda4af; }
+.react-card:hover .react-del { display: block; }
+.react-del:hover { background: #e11d48; color: #fff; }
+.react-edit { margin: 4px 0 12px; display: flex; flex-direction: column; gap: 8px; }
+.react-edit .panel-sub { margin: 0; }
+.react-edit .panel-hint { margin: 0; }
+.react-edit .react-actions { margin-top: 0; }
+.react-seg { display: flex; }
+.react-seg button { flex: 1; }
+.react-save { align-self: flex-start; }
