@@ -14,7 +14,7 @@ Tudo roda no seu computador (inclusive a transcrição de fala).
   abertura, encerramento e **tela final de 20 s**.
 - **Fala**: transcrição local (whisper.cpp), **legendas automáticas palavra a palavra** (4 estilos), exportar .srt,
   **editar o vídeo apagando palavras** do texto, tirar "né/tipo/éé", **cortar silêncios** (estilo auto-editor).
-- **Áudio**: "Melhorar voz" (tira ruído, comprime, dá clareza), música abaixa sozinha quando há fala (ducking),
+- **Áudio**: tratamento de voz em 3 níveis (Leve, Padrão, Forte: tira ruído, iguala o volume, dá clareza), música abaixa sozinha quando há fala (ducking),
   volume padrão do YouTube (-14 LUFS), biblioteca de efeitos sonoros e músicas livres de direitos.
 - **YouTube**: marcadores viram **capítulos** prontos para a descrição, **thumbnail** 1280×720, **Short 9:16** a partir de
   um trecho (I/O), área segura para Shorts.

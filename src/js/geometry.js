@@ -13,6 +13,18 @@
   G.defaultCrop = () => ({ l: 0, t: 0, r: 0, b: 0 });
   G.defaultChroma = () => ({ enabled: false, color: '#00ff00', similarity: 0.3, blend: 0.1 });
 
+  // ---------- Tratamento de voz (níveis) ----------
+  // clip.enhance: false | 'leve' | 'normal' | 'forte' (true = 'normal', de versões antigas)
+  G.VOICE = {
+    leve: { name: 'Leve', desc: 'Tira o chiado e dá um pouco de presença', hp: 70, thr: -18, ratio: 2, makeup: 1.3, eq: 2,
+      ff: 'highpass=f=70,afftdn=nf=-20,acompressor=threshold=0.125:ratio=2:attack=15:release=250:makeup=1.3,equalizer=f=3000:t=q:w=1.2:g=2' },
+    normal: { name: 'Padrão', desc: 'Voz limpa e no mesmo volume do começo ao fim', hp: 80, thr: -20, ratio: 3, makeup: 1.6, eq: 3,
+      ff: 'highpass=f=80,afftdn=nf=-25,acompressor=threshold=0.1:ratio=3:attack=10:release=200:makeup=1.6,equalizer=f=3000:t=q:w=1.2:g=3' },
+    forte: { name: 'Forte', desc: 'Para sala com barulho: corta ruído entre as falas e suaviza o "s"', hp: 100, thr: -22, ratio: 4, makeup: 2, eq: 4,
+      ff: 'highpass=f=100,afftdn=nf=-30:tn=1,agate=threshold=0.02:ratio=3:attack=5:release=250,deesser=i=0.4,acompressor=threshold=0.08:ratio=4:attack=8:release=180:makeup=2,equalizer=f=3000:t=q:w=1.2:g=4,equalizer=f=200:t=q:w=1:g=-2' },
+  };
+  G.voiceLevel = (clip) => (!clip || !clip.enhance ? null : clip.enhance === true ? 'normal' : G.VOICE[clip.enhance] ? clip.enhance : 'normal');
+
   // ---------- Suavização (easing) ----------
   G.ease = (p, e) => (e === 'linear' ? p : p * p * (3 - 2 * p));
   const easeExpr = (P, e) => (e === 'linear' ? P : `(${P})*(${P})*(3-2*(${P}))`);

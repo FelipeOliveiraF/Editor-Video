@@ -57,7 +57,7 @@
       const makeup = ac.createGain(); makeup.gain.value = 1.6;
       a = { el, src, gain, hp, comp, eq, makeup, enhanced: null };
       audioNodes.set(clip.id, a);
-      wire(a, !!clip.enhance);
+      wire(a, G.voiceLevel(clip));
       return a;
     } catch (e) {
       return null;
@@ -65,6 +65,8 @@
   }
   function wire(a, enhance) {
     if (a.enhanced === enhance) return;
+    const lv = enhance && G.VOICE[enhance];
+    if (lv) { a.hp.frequency.value = lv.hp; a.comp.threshold.value = lv.thr; a.comp.ratio.value = lv.ratio; a.makeup.gain.value = lv.makeup; a.eq.gain.value = lv.eq; }
     try { a.src.disconnect(); a.hp.disconnect(); a.comp.disconnect(); a.eq.disconnect(); a.makeup.disconnect(); a.gain.disconnect(); } catch (e) { /* ignora */ }
     if (enhance) { a.src.connect(a.hp); a.hp.connect(a.comp); a.comp.connect(a.makeup); a.makeup.connect(a.eq); a.eq.connect(a.gain); }
     else a.src.connect(a.gain);
@@ -153,7 +155,7 @@
         if (!audible || App.masterMuted) v = 0;
         const a = audible ? routeAudio(clip, el) : null;
         if (a) {
-          wire(a, !!clip.enhance);
+          wire(a, G.voiceLevel(clip));
           el.muted = false;
           el.volume = 1;
           a.gain.gain.value = Math.max(0, v);
@@ -197,13 +199,13 @@
         ctx.save();
         ctx.translate(sel.cx, sel.cy);
         ctx.rotate(sel.rot);
-        ctx.strokeStyle = sel.clip.id === App.selectedId ? '#a78bfa' : 'rgba(167,139,250,0.6)';
+        ctx.strokeStyle = sel.clip.id === App.selectedId ? '#e9a23b' : 'rgba(233,162,59,0.6)';
         ctx.lineWidth = Math.max(1.5, W / 600);
         ctx.setLineDash([6, 4]);
         ctx.strokeRect(-sel.w / 2, -sel.h / 2, sel.w, sel.h);
         ctx.setLineDash([]);
         if (sel.clip.id === App.selectedId) {
-          ctx.fillStyle = '#a78bfa';
+          ctx.fillStyle = '#e9a23b';
           const s = Math.max(5, W / 220);
           for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) ctx.fillRect((x * sel.w) / 2 - s / 2, (y * sel.h) / 2 - s / 2, s, s);
         }

@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('api', {
   showInFolder: inv('show-in-folder'),
   openPath: inv('open-path'),
   openExternal: inv('open-external'),
+  appInfo: inv('app-info'),
+  checkUpdate: inv('check-update'),
   makeJobDir: inv('make-job-dir'),
   writeJobFile: inv('write-job-file'),
   removeJobDir: inv('remove-job-dir'),

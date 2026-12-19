@@ -65,7 +65,7 @@
   function initTopbar() {
     const bar = $('#topbar');
     bar.innerHTML = `
-      <div class="brand">${I('clapper', 20)}<span>Editor Felipe</span></div>
+      <button class="brand" data-act="about" title="Sobre o Editor Felipe"><span class="brand-mark"></span><span>Editor Felipe</span></button>
       <div class="tb-group">
         <button class="top-btn" data-act="new" title="Novo projeto (Ctrl+N)">${I('filePlus', 17)}<span>Novo</span></button>
         <button class="top-btn" data-act="open" title="Abrir projeto (Ctrl+O)">${I('folder', 17)}<span>Abrir</span></button>
@@ -83,12 +83,13 @@
         <button class="top-btn" data-act="short" title="Criar um Short vertical a partir do trecho marcado (I/O)">${I('smartphone', 17)}<span>Short</span></button>
         <button class="top-btn" data-act="queue" title="Fila de exportação">${I('list', 17)}<span>Fila</span><span class="q-badge"></span></button>
       </div>
+      <button class="top-btn upd-pill" data-act="about" title="Tem versão nova do editor">${I('download', 15)}<span>Atualizar</span></button>
       <button class="top-btn" data-act="help" title="Como usar">${I('help', 17)}<span>Ajuda</span></button>
       <button class="btn btn-primary btn-export" data-act="export" title="Exportar vídeo (Ctrl+E)">${I('download', 17)}<span>Exportar</span></button>`;
     bar.addEventListener('click', (e) => {
       const b = e.target.closest('[data-act]');
       if (!b) return;
-      ({ new: newProject, open: openProject, save: () => saveProject(), undo: App.undo, redo: App.redo, export: App.openExport, help: showHelp, record: App.tools.recordDialog, thumb: App.tools.thumbnail, short: App.tools.makeShort, queue: App.exporter.showQueue })[b.dataset.act]();
+      ({ new: newProject, open: openProject, save: () => saveProject(), undo: App.undo, redo: App.redo, export: App.openExport, help: showHelp, about: showAbout, record: App.tools.recordDialog, thumb: App.tools.thumbnail, short: App.tools.makeShort, queue: App.exporter.showQueue })[b.dataset.act]();
     });
     const upd = () => {
       bar.querySelector('.pn-text').textContent = App.project.name;
@@ -272,7 +273,47 @@
     ];
     const body = UI.h('div', { class: 'help-steps' });
     steps.forEach(([ic, t, d], i) => body.append(UI.h('div', { class: 'help-step', html: `<span class="hs-n">${i + 1}</span><span class="hs-ic">${I(ic, 20)}</span><div><b>${t}</b><p>${d}</p></div>` })));
-    UI.modal({ title: 'Como usar o editor', body, width: 560, buttons: [{ label: 'Entendi', value: true, primary: true }] });
+    UI.modal({ title: 'Como usar o editor', body, width: 560, buttons: [{ label: 'Sobre o editor', value: 'about' }, { label: 'Entendi', value: true, primary: true }] }).then((v) => { if (v === 'about') showAbout(); });
+  }
+
+  // ---------- Sobre e atualizações ----------
+  const newer = (a, b) => { const x = a.split('.').map(Number); const y = b.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+  let latest = null;
+  async function checkUpdate() {
+    const [info, rel] = await Promise.all([window.api.appInfo(), window.api.checkUpdate()]);
+    latest = rel && newer(rel.version, info.version) ? rel : null;
+    document.body.classList.toggle('has-update', !!latest);
+    return { info, rel, latest };
+  }
+  App.checkUpdate = checkUpdate;
+
+  async function showAbout() {
+    const H = UI.h;
+    const info = await window.api.appInfo();
+    const status = H('div', { class: 'about-status', text: 'Procurando versão nova…' });
+    const action = H('div', { class: 'about-action' });
+    const row = (k, v) => H('div', { class: 'about-row' }, H('span', { text: k }), H('b', { text: v }));
+    const body = H('div', { class: 'about' },
+      H('div', { class: 'about-head' }, H('span', { class: 'brand-mark big' }),
+        H('div', {}, H('h3', { text: 'Editor Felipe' }), H('p', { class: 'about-ver', text: 'Versão ' + info.version }))),
+      H('p', { class: 'about-lead', text: 'Editor de vídeo para YouTube: React, legendas automáticas, corte de silêncios, Shorts e thumbnails.' }),
+      H('div', { class: 'about-update' }, status, action),
+      H('div', { class: 'about-rows' },
+        row('Sistema', info.os),
+        row('Electron', info.electron),
+        row('Pasta de dados', info.dataDir)),
+      H('div', { class: 'about-links' },
+        H('button', { class: 'link', text: 'Todas as versões e novidades', onclick: () => window.api.openExternal(`https://github.com/${info.repo}/releases`) }),
+        H('button', { class: 'link', text: 'Código no GitHub', onclick: () => window.api.openExternal(`https://github.com/${info.repo}`) })));
+    UI.modal({ title: 'Sobre', body, width: 520, buttons: [{ label: 'Fechar', value: true, primary: true }] });
+    const r = await checkUpdate();
+    if (!r.rel) { status.textContent = 'Não consegui ver se há versão nova (sem internet?).'; return; }
+    if (!r.latest) { status.textContent = 'Você está na versão mais recente.'; status.classList.add('ok'); return; }
+    status.textContent = `Versão ${r.latest.version} disponível.`;
+    status.classList.add('new');
+    action.append(
+      H('button', { class: 'btn btn-primary sm', html: I('download', 14) + `<span>Baixar a versão ${r.latest.version}</span>`, onclick: () => window.api.openExternal(r.latest.url) }),
+      H('p', { class: 'hint', text: 'Depois de baixar, feche o editor e abra o instalador. Ele atualiza por cima e mantém suas configurações.' }));
   }
 
   // ---------- Salvamento automático para recuperação ----------
@@ -381,6 +422,8 @@
     if (App.headless) return runHeadless();
     // detecta a placa de vídeo em segundo plano (a janela Exportar abre na hora)
     setTimeout(() => window.api.gpuEncoders().catch(() => {}), 4000);
+    // procura versão nova em segundo plano (mostra "Atualizar" na barra de cima)
+    setTimeout(() => checkUpdate().catch(() => {}), 6000);
     const recovered = await offerRecovery();
     if (!recovered && !localStorage.getItem('seen-help')) {
       localStorage.setItem('seen-help', '1');

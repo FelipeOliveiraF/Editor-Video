@@ -763,6 +763,10 @@
     cams.forEach((d, i) => camSel.append(h('option', { value: d.deviceId, text: d.label || 'Câmera ' + (i + 1) })));
     const sysAudio = h('input', { type: 'checkbox' });
     sysAudio.checked = localStorage.getItem('rec-sys') !== '0';
+    const voiceSel = h('select', { class: 'select' });
+    voiceSel.append(h('option', { value: 'off', text: 'Sem tratamento (como foi gravado)' }));
+    for (const [k, v] of Object.entries(G.VOICE)) voiceSel.append(h('option', { value: k, text: v.name + ' — ' + v.desc.charAt(0).toLowerCase() + v.desc.slice(1) }));
+    voiceSel.value = localStorage.getItem('rec-voice') || 'normal';
     const playAlong = h('input', { type: 'checkbox' });
     playAlong.checked = true;
     const srcField = h('div', { class: 'field' }, h('label', { text: 'O que gravar' }), srcGrid);
@@ -805,17 +809,18 @@
     refresh();
     const ok = await UI.modal({
       title: 'Gravar',
-      body: h('div', { class: 'form-col' }, modeRow, srcField, camField, h('div', { class: 'field' }, h('label', { text: 'Microfone' }), micSel), sysField, playField, reactField, dirField,
+      body: h('div', { class: 'form-col' }, modeRow, srcField, camField, h('div', { class: 'field' }, h('label', { text: 'Microfone' }), micSel), h('div', { class: 'field' }, h('label', { text: 'Tratamento da voz' }), voiceSel, h('p', { class: 'hint', text: 'Já liga o tratamento na sua voz quando a gravação entra no editor. Dá para mudar depois no painel da direita.' })), sysField, playField, reactField, dirField,
         h('p', { class: 'hint', text: 'As gravações entram sozinhas na linha do tempo, no cursor.' })),
       width: 720,
       buttons: [{ label: 'Cancelar', value: false }, { label: 'Começar a gravar', value: true, primary: true }],
     });
     if (!ok) return;
     localStorage.setItem('rec-mode', mode);
+    localStorage.setItem('rec-voice', voiceSel.value);
     if (mode === 'react') localStorage.setItem('react-layout', reactLayout);
     localStorage.setItem('rec-sys', sysAudio.checked ? '1' : '0');
     try {
-      await startRecording({ mode, source, mic: micSel.value, cam: camSel.value, sys: sysAudio.checked, playAlong: playAlong.checked, layout: reactLayout });
+      await startRecording({ mode, source, mic: micSel.value, cam: camSel.value, sys: sysAudio.checked, playAlong: playAlong.checked, layout: reactLayout, voice: voiceSel.value === 'off' ? false : voiceSel.value, hasMic: !!micSel.value });
     } catch (e) {
       UI.toast('Não foi possível começar a gravar: ' + e.message, 'error', 6000);
       cleanupRec();
@@ -887,7 +892,7 @@
     document.body.append(bar);
     const t0 = Date.now();
     const timer = setInterval(() => { bar.querySelector('.rec-time').textContent = UI.fmtTime((Date.now() - t0) / 1000, false); }, 500);
-    rec = { recs, streams, bar, timer, startAt, ac, mode: o.mode, layout: o.layout, live };
+    rec = { recs, streams, bar, timer, startAt, ac, mode: o.mode, layout: o.layout, live, voice: o.hasMic ? o.voice : false };
     if (live) live.setRecording(true);
     App.emit('recording');
     // se o usuário parar o compartilhamento pela barra do sistema
@@ -1033,7 +1038,8 @@
       const cam = files.find((f) => f.role === 'react-cam');
       if (content && content.path && cam && cam.path) {
         try {
-          await App.react.build({ contentPath: content.path, camPath: cam.path, layout: r.layout, start: at, contentVolume: 0.8 });
+          const built = await App.react.build({ contentPath: content.path, camPath: cam.path, layout: r.layout, start: at, contentVolume: 0.8 });
+          if (r.voice && built) built.cam.enhance = r.voice;
           UI.toast('React pronto! Troque o layout em Modelos › React.');
         } catch (e) { UI.toast('Não consegui montar o React: ' + e.message, 'error', 6000); }
         return;
@@ -1050,7 +1056,12 @@
       if (f.role === 'pip') {
         trackId = App.addTrack('video').id;
       }
-      await App.importFiles([f.path], { start: at, trackId });
+      const [fm] = await App.importFiles([f.path], { start: at, trackId });
+      // sua voz (webcam com microfone ou narração) já entra tratada
+      if (r.voice && fm && (f.role === 'voice' || f.role === 'cam')) {
+        const vc = App.project.clips.find((x) => x.mediaId === fm.id && Math.abs(x.start - at) < 0.05);
+        if (vc) vc.enhance = r.voice;
+      }
       if (f.role === 'pip') {
         const c = App.project.clips.find((x) => x.trackId === trackId);
         if (c) {

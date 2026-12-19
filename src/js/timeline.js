@@ -238,7 +238,7 @@
     label.querySelector('span').textContent = App.clipLabel(clip);
     if ((clip.speed || 1) !== 1) label.append(UI.h('em', { class: 'badge', text: +clip.speed.toFixed(2) + 'x' }));
     if (clip.muted && clip.kind === 'video' && m && m.hasAudio) label.append(UI.h('em', { class: 'badge', html: I('volumeX', 11) }));
-    if (clip.enhance) label.append(UI.h('em', { class: 'badge', title: 'Melhorar voz ligado', html: I('mic', 11) }));
+    if (clip.enhance) label.append(UI.h('em', { class: 'badge', title: 'Tratamento de voz ligado', html: I('mic', 11) }));
     if (clip.chroma && clip.chroma.enabled) label.append(UI.h('em', { class: 'badge', text: 'Chroma' }));
     if (clip.lut && clip.lut.path) label.append(UI.h('em', { class: 'badge', text: 'LUT' }));
     el.append(label);
@@ -323,7 +323,7 @@
     }
     rctx.strokeStyle = '#3a4150';
     rctx.fillStyle = '#8a93a6';
-    rctx.font = '11px "Segoe UI", sans-serif';
+    rctx.font = '11px Bahnschrift, "Segoe UI", sans-serif';
     rctx.textBaseline = 'top';
     rctx.beginPath();
     const perMajor = Math.round(major / minor);
@@ -339,7 +339,7 @@
     const d = App.duration();
     if (d > 0 && d >= t0 && d <= t1) {
       const x = (d - t0) * z;
-      rctx.fillStyle = '#7c5cff';
+      rctx.fillStyle = '#e9a23b';
       rctx.fillRect(x - 1, 0, 2, h);
     }
     // marcadores

@@ -20,7 +20,6 @@ function colorHex(c) {
   return '0x' + String(c || '#000000').replace('#', '').slice(0, 6);
 }
 
-const VOICE_FX = 'highpass=f=80,afftdn=nf=-25,acompressor=threshold=0.1:ratio=3:attack=10:release=200:makeup=1.6,equalizer=f=3000:t=q:w=1.2:g=3';
 
 // job: { project, W, H, fps, crf, format, outPath, encoder, loudnorm,
 //        graphics: { [trackId]: 'lista.txt' }, masks: { [clipId]: {mask, border} }, luts: { [clipId]: 'arquivo.cube' } }
@@ -251,7 +250,7 @@ function buildExportArgs(job) {
     const chain = ['aformat=sample_rates=48000:channel_layouts=stereo', 'asetpts=PTS-STARTPTS'];
     chain.push(...atempoChain(clip.speed || 1));
     chain.push(`apad=whole_dur=${n(span)}`, `atrim=duration=${n(span)}`);
-    if (clip.enhance) chain.push(VOICE_FX);
+    if (G.voiceLevel(clip)) chain.push(G.VOICE[G.voiceLevel(clip)].ff);
     if (G.hasKf(clip, 'volume')) chain.push(`volume='${G.kfExpr(clip, 'volume', vol, 't')}':eval=frame`);
     else if (vol !== 1) chain.push(`volume=${n(vol)}`);
     const trD = clip.kind === 'video' ? G.transDur(clip) : 0;
@@ -326,4 +325,4 @@ function buildExportArgs(job) {
   return { args, graph: filters.join(';\n'), total };
 }
 
-module.exports = { buildExportArgs, VOICE_FX };
+module.exports = { buildExportArgs, VOICE_FX: G.VOICE.normal.ff };

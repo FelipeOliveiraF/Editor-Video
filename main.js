@@ -340,6 +340,29 @@ ipcMain.handle('save-png', async (e, dataUrl, defaultName) => {
 
 ipcMain.handle('show-in-folder', (e, file) => { shell.showItemInFolder(file); return true; });
 ipcMain.handle('open-path', (e, file) => shell.openPath(file));
+// ---------- Sobre / atualizações ----------
+const REPO = 'FelipeOliveiraF/Editor-Video';
+ipcMain.handle('app-info', () => ({
+  version: require('./package.json').version, electron: process.versions.electron, chrome: process.versions.chrome,
+  os: `${process.platform === 'win32' ? 'Windows' : process.platform} ${require('os').release()} (${process.arch})`,
+  dataDir: app.getPath('userData'), repo: REPO, packaged: app.isPackaged,
+}));
+ipcMain.handle('check-update', () => new Promise((resolve) => {
+  const req = https.get(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { 'User-Agent': 'EditorFelipe', Accept: 'application/vnd.github+json' } }, (res) => {
+    let body = '';
+    res.on('data', (c) => { body += c; });
+    res.on('end', () => {
+      try {
+        const r = JSON.parse(body);
+        if (!r.tag_name) return resolve(null);
+        const asset = (r.assets || []).find((a) => /Instalador\.exe$/i.test(a.name));
+        resolve({ version: r.tag_name.replace(/^v/, ''), date: r.published_at, url: asset ? asset.browser_download_url : r.html_url, page: r.html_url, notes: r.body || '' });
+      } catch (e) { resolve(null); }
+    });
+  });
+  req.on('error', () => resolve(null));
+  req.setTimeout(10000, () => { req.destroy(); resolve(null); });
+}));
 ipcMain.handle('open-external', (e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return true; });
 
 // ---------- Pasta de trabalho da exportação ----------

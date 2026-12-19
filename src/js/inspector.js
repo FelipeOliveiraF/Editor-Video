@@ -187,7 +187,7 @@
         h('button', { class: 'btn sm', html: I('trash', 15) + '<span>Excluir todos</span>', onclick: () => App.deleteSelected(false) }),
         h('button', { class: 'btn sm', html: I('trash', 15) + '<span>Excluir e fechar os espaços</span>', onclick: () => App.deleteSelected(true) }),
         sound.length ? h('button', { class: 'btn sm', html: I('wand', 15) + '<span>Cortar silêncios destes clipes</span>', onclick: () => App.tools.silenceDialog(sound) }) : null,
-        sound.length ? h('button', { class: 'btn sm', html: I('mic', 15) + '<span>Ligar "Melhorar voz" em todos</span>', onclick: () => { change(null, 'enh', () => sound.forEach((c) => { c.enhance = true; })); UI.toast('Melhorar voz ligado'); } }) : null,
+        sound.length ? h('button', { class: 'btn sm', html: I('mic', 15) + '<span>Tratar a voz de todos (Padrão)</span>', onclick: () => { change(null, 'enh', () => sound.forEach((c) => { c.enhance = 'normal'; })); UI.toast('Tratamento de voz ligado'); } }) : null,
       ),
     ));
     if (visual.length) {
@@ -530,14 +530,21 @@
     const parts = [
       animSlider(c, 'volume', { label: 'Volume', min: 0, max: 300, step: 1, def: 1, ...pct }),
       toggle('Sem som (mudo)', c.muted, (v) => change(c, 'mute', () => { c.muted = v; })),
-      toggle('Melhorar voz (tira chiado e deixa a voz mais clara)', c.enhance, (v) => { change(c, 'enhance', () => { c.enhance = v; }); App.timeline.render(); }),
     ];
+    const lvl = G.voiceLevel(c) || 'off';
+    const lvlDesc = h('p', { class: 'hint voice-desc', text: lvl === 'off' ? 'Desligado: o som fica como foi gravado.' : G.VOICE[lvl].desc + '.' });
+    parts.push(h('div', { class: 'field' }, h('label', { text: 'Tratamento de voz' }),
+      seg([{ value: 'off', label: 'Desligado' }, ...Object.entries(G.VOICE).map(([k, v]) => ({ value: k, label: v.name }))], lvl, (v) => {
+        change(c, 'enhance', () => { c.enhance = v === 'off' ? false : v; });
+        lvlDesc.textContent = v === 'off' ? 'Desligado: o som fica como foi gravado.' : G.VOICE[v].desc + '.';
+        App.timeline.render();
+      }), lvlDesc));
     const btns = h('div', { class: 'btn-col' });
     if (c.kind === 'video' && m && m.hasAudio && !c.muted) btns.append(h('button', { class: 'btn sm', html: I('unlink', 15) + '<span>Separar áudio do vídeo</span>', onclick: () => App.detachAudio(c.id) }));
     btns.append(h('button', { class: 'btn sm', html: I('wand', 15) + '<span>Cortar silêncios</span>', onclick: () => App.tools.silenceDialog([c]) }));
     btns.append(h('button', { class: 'btn sm', html: I('captions', 15) + '<span>Transcrever e legendar</span>', onclick: () => App.tools.transcribeClips([c]) }));
     parts.push(btns);
-    parts.push(h('p', { class: 'hint', text: 'O "Melhorar voz" na exportação também remove ruído de fundo (na prévia só o equalizador e o compressor).' }));
+    parts.push(h('p', { class: 'hint', text: 'Na prévia você ouve o equalizador e o compressor. A remoção de ruído entra no vídeo exportado.' }));
     root.append(section('Áudio', 'volume', 'audio', ...parts));
   }
 

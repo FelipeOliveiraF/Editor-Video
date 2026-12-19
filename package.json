@@ -1,7 +1,7 @@
 {
   "name": "editor-video",
   "productName": "Editor Felipe",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Editor de vídeo para desktop, completo e fácil de usar",
   "main": "main.js",
   "author": "Felipe",
